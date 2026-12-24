@@ -304,7 +304,11 @@ class Recorder(private val app: String, private val appName: String) {
         val first = earlier.firstOrNull { it.controls.size >= 3 }
         val page = pageAt(i)
         if (Vocabulary.HIDDEN in target.forAi && who(i) == null) return Action(false, target, any = true, page = page)
-        return Action(false, target, after, below = first?.canScroll == true && target.find(first) == null && target.find(earlier.last()) != null, tab = tabBefore(i).takeIf { target.role != Role.TAB }, page = page)
+        // Only when the page stayed, so that it is the press which turned it on or off.
+        val was = earlier.lastOrNull()
+        val on = was?.let { w -> next.lastOrNull { alike(it.labels, w.labels) >= 0.8 && target.find(it) != null }?.let { it.isOn(target.find(it)!!) to target.find(w)?.let(w::isOn) } }
+            ?.takeIf { (now, then) -> target.role != Role.TAB && target.role != Role.KEY && then != null && now != then }?.first
+        return Action(false, target, after, below = first?.canScroll == true && target.find(first) == null && target.find(earlier.last()) != null, tab = tabBefore(i).takeIf { target.role != Role.TAB }, page = page, on = on)
     }
 
     /** All of the page the teacher saw before this, also what was scrolled past. */

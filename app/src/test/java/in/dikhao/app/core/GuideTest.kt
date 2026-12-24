@@ -540,15 +540,29 @@ class OnePersonTest {
         assertTrue(g.covered(two.copy(controls = listOf(row("Sunita", on = true), row("Ramesh"), send))).isEmpty())
     }
 
-    @Test fun socialAppsNeedCurrentRecipientEvidenceEvenAfterTheCorrectChat() {
+    /**
+     * This test used to want Send covered on a photo page that names nobody at all. The photo pages of WhatsApp and Instagram often do not,
+     * so the learner was told to go back for ever. Opened straight from the right chat such a page is trusted again, with a spoken reminder.
+     * Everything that speaks against it still covers Send: another name, one more person, another press, a pause, or an unknown start.
+     */
+    @Test fun socialAppsCoverSendWhenAnythingSpeaksAgainstTheRecipient() {
         for (app in listOf("com.whatsapp", "com.whatsapp.w4b", "com.instagram.android")) {
+            fun page(vararg chips: String) = preview(*chips).copy(app = app)
             val g = Guide(taught().copy(app = app), "en")
             toPreview(g)
-            for (chips in listOf(emptyList(), listOf("Asha"), listOf("Sunita", "Asha"), listOf("Sunita", "+1"))) {
-                val screen = preview(*chips.toTypedArray()).copy(app = app)
-                assertEquals("$app $chips", listOf(send), g.covered(screen))
-            }
-            assertTrue(g.covered(preview("Sunita").copy(app = app)).isEmpty())
+            for (chips in listOf(listOf("Asha"), listOf("Asha Rao"), listOf("asha_99"), listOf("Sunita", "Asha"), listOf("Sunita", "+1"), listOf("+1"), listOf("Sunita and 2 others")))
+                assertEquals("$app $chips", listOf(send), g.covered(page(*chips.toTypedArray())))
+            assertEquals("a chat headed by someone else", listOf(send), g.covered(page().copy(words = listOf(Word("Asha", 100, 160)))))
+            assertTrue(g.covered(page("Sunita")).isEmpty())
+            assertTrue("names nobody", g.covered(page()).isEmpty())
+            assertTrue("the app's own words are no names", g.covered(page("Crop", "0:15")).isEmpty())
+            assertTrue("First check that it is for 'Sunita'" in (g.at(page()) as Cue.Point).say)
+
+            g.press("Crop", page()); g.look(page(), now)
+            assertEquals("after another press", listOf(send), g.covered(page()))
+            assertEquals("an unknown start", listOf(send), Guide(taught().copy(app = app), "en").apply { at(page()) }.covered(page()))
+            val paused = Guide(taught().copy(app = app), "en"); toPreview(paused); paused.interrupt()
+            assertEquals("after a pause", listOf(send), paused.covered(page()))
         }
     }
 

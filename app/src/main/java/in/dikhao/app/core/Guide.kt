@@ -83,6 +83,23 @@ class Guide(
 
     fun isWaiting(asked: Screen) = asking === asked
 
+    /** Where she has been in this run. */
+    private val trail = Trail()
+    /** The page as it was when the last button was last in view and free to press. [ready] means that nothing else was left to do. */
+    private class LastPage(val page: Screen, val ready: Boolean) {
+        /** Some other press was reported on it, such as Close, so leaving it was probably that. */
+        var other = false
+        /** The earlier page that came up instead, as its place in [trail]. */
+        var back: Int? = null
+        var since = 0L
+        var changed = false
+    }
+    private var lastPage: LastPage? = null
+    /** The last button is a switch or a choice, and it was seen the other way round in this run. */
+    private var sawUndone = false
+    private val lastAction get() = path.last().action
+    private val sends get() = lastAction.target.let { t -> !lastAction.any && !lastAction.types && Screen("", "", emptyList()).sends(Control(t.label, t.id, t.role, symbol = t.symbol)) }
+
     /** Never carry a rescue or a recipient check across an interruption. */
     fun interrupt() {
         timer?.interrupt()
@@ -111,6 +128,20 @@ class Guide(
         missingSince = null
         lastRole = target.role
         tapsSince++
+        lastPage?.let { p ->
+            when {
+                lastAction.isPressedBy(target) -> {
+                    lastPage = null
+                    // The report came after the page it opened, or a choice on the way could not be read.
+                    if (p.ready && at < path.lastIndex) { resume(null, null); at = path.lastIndex; done += at; taught = true; forward(); return }
+                }
+                p.back != null -> {
+                    lastPage = null
+                    (minOf(at, path.lastIndex) downTo 0).firstOrNull { path[it].action.isPressedBy(target) }?.takeIf { it < at }?.let { resume(null, null); at = it }
+                }
+                else -> p.other = true
+            }
+        }
         if (path.getOrNull(at)?.action?.isPressedBy(target) == true) done += at
         val way = wayBack
         if (way != null) {
@@ -127,6 +158,7 @@ class Guide(
         taught = path.any { it.action.isPressedBy(target) }
         // She typed and pressed the next taught button at once, before the typing was counted.
         while (path.getOrNull(at)?.action?.let { it.types && !it.target.sameAs(target) } == true && at in done && path.drop(at + 1).firstOrNull { !it.action.types }?.action?.target?.sameAs(target) == true) forward()
+        if (pressedAgain(target)) return
         val here = path.getOrNull(at) ?: return
         if (here.action.any && (target.role == Role.ITEM || Vocabulary.HIDDEN in target.forAi)) { done += at; astray = false; forward(); return }
         if (here.action.isPressedBy(target)) {
@@ -155,6 +187,7 @@ class Guide(
         lesson.person?.let { name ->
             val only = screen.isOnlyFor(name)
             othersToo = only == false
+            if (only == true && screen.isHeadedBy(name)) theirNames = screen.heading
             val personStep = path.indexOfFirst { it.action.target.label == name }
             when {
                 only == true -> { rightPerson = at >= personStep; tapsOff = false; theirChat = screen.labels }
@@ -164,6 +197,9 @@ class Guide(
         }
         val cue = next(screen, now)
         seen = screen
+        if (at < path.size) remember(screen)
+        if (cue is Cue.Point && cue.step != null && lastPage?.back != null && sends)
+            return cue.copy(say = (if (language == "hi") "लगता है अभी भेजा नहीं गया है। " else "It looks like it has not been sent yet. ") + cue.say)
         // Never lead her to a send button unless it is certain who it goes to.
         if (cue is Cue.Point && cue.control in covered(screen)) return Cue.Say(notFor())
         // The name is not on this page, but nothing has changed since it was. Ask her to look as well.
@@ -175,13 +211,19 @@ class Guide(
     private var othersToo = false
     private var rightPerson = false
     private var theirChat: Set<String>? = null
+    /** What else stood in the heading of that person's chat, such as a user name. */
+    private var theirNames: Set<String> = emptySet()
     /** She pressed something the lesson does not have since that person was last seen, so it could be somebody else by now. */
     private var tapsOff = false
 
-    /** Send buttons to cover, because this may not go to the right person, or not only to them. */
+    /**
+     * Send buttons to cover, because this may not go to the right person, or not only to them.
+     * Many photo pages name nobody. One that was opened straight from that person's chat is trusted, or she could never go on.
+     * It stops being trusted after any other press, a pause, being back at the list, or when it seems to name someone else.
+     */
     fun covered(screen: Screen): List<Control> {
         val name = lesson.person ?: return emptyList()
-        val sure = screen.isOnlyFor(name) ?: (!screen.requiresRecipientOnScreen && rightPerson && !tapsOff)
+        val sure = screen.isOnlyFor(name) ?: (rightPerson && !tapsOff && !screen.namesSomeoneElse(name, theirNames))
         return if (sure) emptyList() else screen.sendButtons
     }
 
@@ -224,9 +266,22 @@ class Guide(
     private fun next(screen: Screen, now: Long): Cue {
         if (finished) return Cue.Done
         // Checked before anything else, because a tip or a list can cover the result a moment later.
-        if (timer == null && at >= path.size && didMost && looksFinished(screen)) { finish(screen); return Cue.Done }
+        if (timer == null && at >= path.size) {
+            // She pressed the switch, but it stands the wrong way, so it was already right before. Give it a moment to turn.
+            if (lastAction.target.role != Role.TAB && stands(path.lastIndex, screen) == false) { if (now - movedAt < TURNING) return Cue.Wait; at = path.lastIndex; sawUndone = true }
+            else if (didMost && (looksFinished(screen) || sent(screen))) { finish(screen); return Cue.Done }
+        }
         lookedAt = now
         if (screen.shape != steadyShape) { steadyShape = screen.shape; steadySince = now }
+        if (timer == null && at < path.size) lastPage?.let { p ->
+            val press = lastPress(screen)
+            if (press == Press.DONE && p.ready) {
+                resume(null, null); at = path.lastIndex; done += at; forward(); lastPage = null
+                if (didMost && (looksFinished(screen) || sent(screen))) { finish(screen); return Cue.Done }
+            } else if (press == Press.NOT_DONE || press == Press.UNSURE) cameBack(p, screen, now, press)?.let { return it }
+            // She has gone on to a page she was not on before.
+            else if (p.back != null && lastAction.target.find(screen) == null && trail.find(screen) == null && screen.controls.size >= 3 && now - steadySince >= STEADY) lastPage = null
+        }
         if (astray || asking != null || wayBack != null) {
             // The phone reported some other press, or none, but the screen is the one the lesson leads to.
             if (path.getOrNull(at)?.action?.let { pressedUnseen(it, screen) } == true) resume(null, null)
@@ -253,6 +308,7 @@ class Guide(
             }
         }
         if (asking != null || now - movedAt < SETTLE) return Cue.Wait
+        if (timer == null && !astray) followChoice(screen, now)
         path.getOrNull(at)?.action?.let { a ->
             if (now - steadySince >= STEADY) elsewhere(screen)?.let { at = it; astray = false; missingSince = null; typedAt = null; return next(screen, now) }
             if (a.any && !astray && (onPage(a, screen) != false || path.getOrNull(at + 1)?.action?.target?.find(screen) != null)) return chooseOwn(screen, now)
@@ -268,6 +324,8 @@ class Guide(
         // She pressed something that opened another page. The way back to a page she has just been on is known, so nobody has to be asked.
         // A small question, such as "Your changes have not been saved", is worth explaining, so the AI reads that one if it may.
         val question = lesson.aiHelp == true && screen.controls.size in 1..4
+        // Back on the page of an earlier step. That is noticed as soon as the page is steady.
+        if (astray && now - steadySince < STEADY && elsewhere(screen) != null) return Cue.Wait
         if (astray && lastRole != Role.KEY && !question) wayHome(screen)?.let { return it }
         if (astray) return if (isHome(screen) && lastRole != Role.KEY) Cue.Wait else askAi(screen, now)
 
@@ -277,9 +335,20 @@ class Guide(
             // Choosing a person or her own photo has its own rules, above.
             if (at != before && (action.any || Vocabulary.HIDDEN in action.target.forAi)) return next(screen, now)
             if (pressedUnseen(action, screen)) { done += at; forward(); continue }
+            val stands = stands(at, screen)
+            if (at == path.lastIndex && stands == false) sawUndone = true
+            if (timer == null && stands == true) {
+                // Pressing would undo it. But if it was like this from the beginning, she has not done it either.
+                if (at == path.lastIndex && !sawUndone) return alreadySo()
+                if (action.target.role != Role.TAB || at == path.lastIndex) done += at
+                forward(); continue
+            }
             val control = action.target.find(screen) ?: break
-            val done = if (action.types) (control.filled || control.role != Role.FIELD && typedAt != null) && now - (typedAt ?: 0) > TYPING_PAUSE else control.role == Role.TAB && control.on
-            if (!done) break
+            if (at == path.lastIndex && action.types && !control.filled) sawUndone = true
+            val done = action.types && (control.filled || control.role != Role.FIELD && typedAt != null) && now - (typedAt ?: 0) > TYPING_PAUSE
+            if (!done && !(timer != null && control.role == Role.TAB && control.on)) break
+            // It was filled before she began.
+            if (timer == null && at == path.lastIndex && at !in this.done && !sawUndone) break
             forward()
         }
 
@@ -360,15 +429,163 @@ class Guide(
      * When the teacher's screen still showed the choice, such as "6 o'clock", hers must show it too.
      */
     private fun pressedUnseen(action: Action, screen: Screen): Boolean {
-        val before = home?.takeIf { homeStep == at }?.labels ?: return false
+        // The last step ends the lesson, so it needs more than a likeness: see [lastPress].
+        if (at == path.lastIndex && timer == null) return false
+        return looksPressed(action, at, home?.takeIf { homeStep == at } ?: return false, screen)
+    }
+
+    private fun looksPressed(action: Action, i: Int, from: Screen, screen: Screen): Boolean {
+        val before = from.labels
         if (action.types || screen.controls.size < 3) return false
         // Every chat looks the same with the names hidden, so a likeness proves nothing about who it is.
         if (Vocabulary.HIDDEN in action.target.forAi) return false
         // On a phone the lesson was not taught on, there is no such screen to compare with yet. If everything around the button
         // changed and it was not scrolling, she pressed it: choosing "5" on a clock face brings up the minutes.
-        if (action.after.isEmpty()) return fromElsewhere && at in matched && !screen.canScroll && home?.canScroll == false && alike(before, screen.labels) < 0.6 && action.target.find(screen) != null
+        if (action.after.isEmpty()) return fromElsewhere && i in matched && !screen.canScroll && !from.canScroll && alike(before, screen.labels) < 0.6 && action.target.find(screen) != null
         val kept = action.target.forAi in action.after
         return alike(screen.labels, action.after) >= 0.6 && alike(screen.labels, action.after) > alike(screen.labels, before) + 0.2 && (!kept || action.target.forAi in screen.labels)
+    }
+
+    private enum class Press { DONE, NOT_DONE, UNSURE, OPEN }
+
+    /**
+     * Was the last button pressed? Apps such as Instagram often do not report it, and Android does not tell this service of a back gesture. A touch
+     * would say nothing either, because the back button and the edge are touched too. So only what the screen shows counts:
+     * a page she has not been on in this run, which looks like the end, cannot come from going back. A page she has been on can, and
+     * then something must be there that was not there before. [Press.OPEN] means that she is still at it, or that the page is not known.
+     */
+    private fun lastPress(screen: Screen): Press {
+        val p = lastPage ?: return Press.OPEN
+        val visible = lastAction.target.find(screen) != null
+        if (screen.controls.size < 2 || visible && samePage(p.page, screen)) return Press.OPEN
+        val visit = trail.find(screen)
+        if (visit == null) {
+            if (looksPressed(lastAction, path.lastIndex, p.page, screen) || looksFinished(screen)) {
+                // A page of an earlier step which she came past in some other way. It is not known what was there before.
+                if (path.dropLast(1).any { (likeness(it.action.page, screen) ?: 0.0) >= 0.6 }) return if (p.other) Press.NOT_DONE else Press.UNSURE
+                return if (p.other && sends) Press.OPEN else Press.DONE
+            }
+            return Press.OPEN
+        }
+        if (!visible && visit.shows(screen, lesson.finish, path.flatMap { it.action.page }.toSet(), sends)) return Press.DONE
+        if (samePage(p.page, visit.page)) {
+            // A message is sent from the chat itself: its box is empty again and there is something new above it.
+            fun written(s: Screen) = s.controls.any { it.role == Role.FIELD && it.filled }
+            return if (sends && !visible && written(p.page) && !written(screen) && screen.controls.any { it.role == Role.FIELD } && visit.changed(screen)) Press.DONE else Press.OPEN
+        }
+        return if (!p.other && visit.changed(screen)) Press.UNSURE else Press.NOT_DONE
+    }
+
+    /** An earlier page is here instead of the last one. Wait a little for a sign that it was done, then ask, or carry on from this page. */
+    private fun cameBack(p: LastPage, screen: Screen, now: Long, press: Press): Cue? {
+        if (!p.ready) return null
+        val place = trail.placeOf(trail.find(screen)).let { if (it < 0) Int.MAX_VALUE else it }
+        // She went on from there, so she has begun again.
+        if (p.back?.let { place > it } == true) { if (now - steadySince >= STEADY) lastPage = null; return null }
+        if (p.back == null) { p.since = now; resume(null, null) }
+        p.back = place
+        if (press == Press.UNSURE) p.changed = true
+        if (!p.other && now - p.since < RESULT_SHOWS) return Cue.Wait
+        if (p.changed) return didItWork()
+        if (at == path.lastIndex) {
+            val i = elsewhere(screen) ?: (path.lastIndex - 1 downTo 0).firstOrNull { i -> path[i].action.let { !it.types && it.target.role != Role.TAB && it.target.find(screen) != null } } ?: return null
+            resume(null, null)
+            at = i; typedAt = null
+        }
+        return null
+    }
+
+    private fun didItWork() = Cue.Say(when {
+        sends -> if (language == "hi") "क्या यह चला गया? अगर हाँ, तो काम पूरा है, ✕ दबाइए। अगर नहीं, तो फिर से भेजिए।" else "Did it go? If yes, you are done, so press ✕. If not, please send it again."
+        language == "hi" -> "क्या यह हो गया? अगर हाँ, तो काम पूरा है, ✕ दबाइए। अगर नहीं, तो पिछला काम फिर से कीजिए।"
+        else -> "Did it work? If yes, you are done, so press ✕. If not, please do the last step again."
+    })
+
+    private fun alreadySo() = Cue.Say(if (language == "hi") "यह पहले से ही ऐसा है। आपको कुछ दबाने की ज़रूरत नहीं। ✕ दबाकर पाठ बंद कीजिए।" else "This is already set. You do not need to press anything. Press ✕ to close the lesson.")
+
+    /** The last button was pressed for sure, it is gone, and she is back where she sent from. The chat need not look like the teacher's. */
+    private fun sent(screen: Screen) = sends && lastAction.target.find(screen) == null && trail.find(screen) != null
+
+    private fun remember(screen: Screen) {
+        val button = lastAction.target.find(screen)
+        val choice = lastAction.on != null || lastAction.target.role == Role.TAB || lastAction.types || lastAction.any || choosesPerson(lastAction) || becomes(path.lastIndex) != null
+        if (button != null && timer == null && !choice && (lastPage?.back == null || samePage(lastPage!!.page, screen))) {
+            // A covered button cannot be pressed.
+            lastPage = if (button in covered(screen)) null else LastPage(screen, (at until path.lastIndex).all { becomes(it) != null && path[it].action.target.find(screen) == null })
+            trail.follow(screen)
+        } else if (lastPage == null) trail.follow(screen)
+    }
+
+    // Buttons that change their own name, such as "Keep in chat", "Allow replay" and "View once", and switches.
+
+    /** The name that this button got when the teacher pressed it, if the page stayed the same and just one thing on it changed. */
+    private fun becomes(i: Int): String? {
+        val a = path.getOrNull(i)?.action ?: return null
+        if (a.types || a.any || a.target.role == Role.KEY || a.target.role == Role.TAB || Vocabulary.HIDDEN in a.target.forAi || i == path.lastIndex && sends) return null
+        fun plain(page: Set<String>) = page.filter { !it.startsWith("tab:") && !it.startsWith("heading:") && Vocabulary.HIDDEN !in it && it != Target.NO_NAME }.toSet()
+        val was = plain(a.page)
+        val then = plain(if (i < path.lastIndex) path[i + 1].action.page else lesson.finish)
+        return if (a.target.forAi in was && was.size >= 3 && (likeness(was, then) ?: 0.0) >= 0.6) (then - was).singleOrNull() else null
+    }
+
+    /** The presses on one such button, one after the other, and the name it should have in the end. */
+    private class Choice(val steps: IntRange, val wanted: String)
+    private fun choice(): Choice? {
+        var end = if (becomes(at) != null) at else if (becomes(at - 1) != null) at - 1 else return null
+        var first = end
+        fun linked(i: Int) = becomes(i)?.equals(path.getOrNull(i + 1)?.action?.target?.forAi, true) == true
+        while (linked(first - 1)) first--
+        while (linked(end) && becomes(end + 1) != null) end++
+        val wanted = becomes(end)!!
+        // Such as Edit and Done: these are two buttons that take turns, and the next step is to press the other one.
+        return Choice(first..end, wanted).takeIf { linked(end).not() && (first..end).none { path[it].action.target.forAi.equals(wanted, true) } }
+    }
+
+    /** Which press is next depends only on the name it has now, however it got there. If that is already right, none is needed. */
+    private fun followChoice(screen: Screen, now: Long) {
+        val c = choice() ?: return
+        val after = path.getOrNull(c.steps.last + 1)?.action
+        // The wanted name can also be somewhere else, such as on an old photo in the chat.
+        if (if (after == null || after.any) onPage(path[c.steps.last].action, screen) != true else after.target.find(screen) == null) return
+        val shown = c.steps.firstOrNull { path[it].action.target.find(screen) != null }
+        if (shown != null) {
+            if (after == null) sawUndone = true
+            // One press too many turns it round again. After a press, first give the name time to change.
+            if (shown > at || shown < at && now - movedAt >= STEADY) { done += at until shown; at = shown; missingSince = null }
+        } else if (at in c.steps && screen.controls.any { it.forAi.equals(c.wanted, true) }) {
+            if (after == null) { done += at until c.steps.last; at = c.steps.last }
+            else { done += at..c.steps.last; at = c.steps.last + 1 }
+            missingSince = null
+        }
+    }
+
+    /** She pressed that button at another of its names, so it is not a wrong press. */
+    private fun pressedAgain(target: Target): Boolean {
+        val c = choice() ?: return false
+        val i = c.steps.firstOrNull { path[it].action.isPressedBy(target) }
+        if (i == at || i == null && !target.forAi.equals(c.wanted, true)) return false
+        val after = path.getOrNull(c.steps.last + 1)?.action
+        if (after != null && !after.any && seen?.let { after.target.find(it) } == null) return false
+        if (i != null) { done += i; at = i + 1 }
+        astray = false
+        missingSince = null
+        return true
+    }
+
+    /** Whether it already stands as this step leaves it. Null when the step is an ordinary button, or when it cannot be seen. */
+    private fun stands(i: Int, screen: Screen): Boolean? {
+        val a = path[i].action
+        if (a.types || a.any) return null
+        val control = a.target.find(screen)
+        if (a.target.role == Role.TAB) return control?.on
+        if (a.on != null) return control?.let { screen.isOn(it) == a.on }
+        val name = becomes(i) ?: return null
+        val next = path.getOrNull(i + 1)?.action
+        return when {
+            control != null -> false
+            (if (next == null || next.any) onPage(a, screen) == true else next.target.find(screen) != null) && screen.controls.any { it.forAi.equals(name, true) } -> true
+            else -> null
+        }
     }
 
     /** What the AI needs to find the way back. Call only after [Cue.AskAi]. */
@@ -381,6 +598,7 @@ class Guide(
         // Or a wrong number, which has to be erased first.
         val erase = screen.controls.singleOrNull { it.role == Role.KEY && ERASE.containsMatchIn(it.id + " " + it.label) }
         if (lastRole == Role.KEY && erase != null && homeStep == at) wayBack = WayBack(Target.of(erase, screen), if (language == "hi") "कोई बात नहीं। इसे मिटाने वाला बटन दबाइए।" else "That's okay. Press this button to erase it.", false, null, screen.shape)
+        val old = looksFinished(screen) && at < path.size && lastPress(screen) != Press.DONE
         return JSONObject()
             .put("v", 1).put("app", lesson.appName).put("locale", language).put("goal", lesson.goal.inLanguage(language))
             .put("steps", JSONArray(lesson.steps.map { s -> JSONObject().put("say", when {
@@ -390,7 +608,7 @@ class Guide(
             }).put("controls", JSONArray(s.actions.map { it.target.forAi })).put("types", s.actions.any { it.types }) }))
             .put("otherPhone", lesson.borrowed)
             .put("current", (path.getOrNull(at)?.step ?: lesson.steps.lastIndex) + 1)
-            .put("practised", didMost).put("oldResult", !didMost && looksFinished(screen)).put("recent", JSONArray(recent.toList()))
+            .put("practised", didMost && !old).put("oldResult", old || !didMost && looksFinished(screen)).put("recent", JSONArray(recent.toList()))
             .put("screen", JSONObject().put("title", screen.titleForAi).put("canScroll", screen.canScroll).put("texts", JSONArray(screen.textsForAi.take(15))).put("controls", JSONArray(screen.controls.take(60).map {
                 JSONObject().put("label", it.forAi).put("role", it.role.wire).put("on", it.on).put("filled", it.filled).put("symbol", it.symbol)
             })))
@@ -434,7 +652,7 @@ class Guide(
         val name = button.forAi
         val plain = if (types) mapOf("hi" to "'$name' में लिखिए।", "en" to "Type in '$name'.") else mapOf("hi" to "'$name' दबाइए।", "en" to "Press '$name'.")
         val tab = screen.controls.singleOrNull { it.role == Role.TAB && it.on }?.let { Target.of(it, screen) }?.takeIf { button.role != Role.TAB }
-        change(i) { it.copy(say = words(plain), actions = listOf(Action(types, button, tab = tab))) }
+        change(i) { it.copy(say = words(plain), actions = listOf(Action(types, button, tab = tab, on = path[i].action.on))) }
     }
 
     private fun change(i: Int, how: (Step) -> Step) {
@@ -461,7 +679,7 @@ class Guide(
     }
 
     /** The last button was in view and is gone now, on a phone that has not shown this result before. Counts only if the AI agrees. */
-    private fun lastPressUnseen(screen: Screen) = lesson.borrowed && at == path.lastIndex && homeStep == at && path[at].action.target.find(screen) == null
+    private fun lastPressUnseen(screen: Screen) = lesson.borrowed && at == path.lastIndex && homeStep == at && path[at].action.target.find(screen) == null && trail.find(screen) == null
 
     /** First where she is, then the one thing to do. */
     private fun quickly(name: String, screen: Screen): String {
@@ -480,8 +698,8 @@ class Guide(
         // Closing a pop-up changes nothing she has already done, so carry on from the same place.
         val resume = if (answer.getString("what") == "popup") null else answer.getInt("resume") - 1
         when {
-            // The AI alone may not declare success. Every step must be done, or the screen must look like the end of the demonstration.
-            answer.getString("what") == "finished" && timer == null && didMost && (at >= path.size || looksFinished(now) || lastPressUnseen(now)) -> finish(now)
+            // The AI alone may not declare success. Every step must be done, or the screen must prove the last press. An old result can look the same.
+            answer.getString("what") == "finished" && timer == null && didMost && (at >= path.size || lastPress(now) == Press.DONE || lastPressUnseen(now)) -> finish(now)
             answer.getString("do") in listOf("tap", "type") && target != null -> wayBack = WayBack(target, say, false, resume, now.shape, learnt = learnt)
             answer.getString("do") == "go_back" -> wayBack = WayBack(null, say, true, resume, now.shape, learnt = learnt)
             answer.getString("do") == "scroll" && now.canScroll -> wayBack = WayBack(null, say, false, resume, now.shape, scroll = true)
@@ -605,6 +823,10 @@ class Guide(
         /** After the last step the result may still be loading, so do not rush to ask. */
         const val RESULT = 1500L
         const val LOADING = 2500L
+        /** How long a sent photo or a new alarm may take to appear before it is taken as not done. */
+        const val RESULT_SHOWS = 2500L
+        /** Some switches, such as Wi-Fi, take a moment to turn. */
+        const val TURNING = 1500L
         const val PATIENCE = 1200L
         const val TYPING_PAUSE = 1800L
         const val RETRY = 6000L

@@ -10,9 +10,10 @@ typealias Words = Map<String, String>
  * [below] means the teacher had to scroll to reach it.
  * [tab] is the tab the teacher was on, so a learner on another tab can be sent there at once.
  * [any] means she chooses for herself, such as which photo to send.
+ * [on] is how a switch or a choice stood after the press, when the press changed it. If it already stands so, pressing would undo it.
  * [page] is what the page looked like where the teacher did this, so that she is never asked to look for it on another page.
  */
-data class Action(val types: Boolean, val target: Target, val after: Set<String> = emptySet(), val below: Boolean = false, val tab: Target? = null, val any: Boolean = false, val page: Set<String> = emptySet())
+data class Action(val types: Boolean, val target: Target, val after: Set<String> = emptySet(), val below: Boolean = false, val tab: Target? = null, val any: Boolean = false, val page: Set<String> = emptySet(), val on: Boolean? = null)
 data class Step(val say: Words, val why: Words, val actions: List<Action>)
 
 data class Lesson(
@@ -40,7 +41,7 @@ data class Lesson(
         .put("goal", JSONObject(goal)).put("success", JSONObject(success))
         .put("steps", JSONArray(steps.map { s ->
             JSONObject().put("say", JSONObject(s.say)).put("why", JSONObject(s.why)).put("actions", JSONArray(s.actions.map { a ->
-                a.target.toJson().put("types", a.types).put("tab", a.tab?.toJson()).put("after", JSONArray(a.after.toList())).put("below", a.below).put("any", a.any).put("page", JSONArray(a.page.toList()))
+                a.target.toJson().put("types", a.types).put("tab", a.tab?.toJson()).put("after", JSONArray(a.after.toList())).put("below", a.below).put("any", a.any).put("page", JSONArray(a.page.toList())).put("on", a.on)
             }))
         }))
         .put("leftOut", JSONArray(leftOut.map { JSONObject(it) }))
@@ -53,7 +54,7 @@ data class Lesson(
                 o.getString("id"), o.getString("app"), o.getString("appName"), words(o.getJSONObject("goal")), words(o.getJSONObject("success")),
                 o.getJSONArray("steps").objects().map { s ->
                     Step(words(s.getJSONObject("say")), words(s.getJSONObject("why")), s.getJSONArray("actions").objects().map { a ->
-                        Action(a.getBoolean("types"), target(a), a.optJSONArray("after")?.strings().orEmpty().toSet(), a.optBoolean("below"), a.optJSONObject("tab")?.let(::target), a.optBoolean("any"), a.optJSONArray("page")?.strings().orEmpty().toSet())
+                        Action(a.getBoolean("types"), target(a), a.optJSONArray("after")?.strings().orEmpty().toSet(), a.optBoolean("below"), a.optJSONObject("tab")?.let(::target), a.optBoolean("any"), a.optJSONArray("page")?.strings().orEmpty().toSet(), if (a.has("on")) a.getBoolean("on") else null)
                     })
                 },
                 o.getJSONArray("leftOut").objects().map(::words), o.getJSONArray("finish").strings().toSet(), o.optInt("timesAlone"), o.optBoolean("borrowed"), o.optString("person").ifEmpty { null },

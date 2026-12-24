@@ -53,6 +53,10 @@ data class Screen(
         return (c.role != Role.ITEM || c.symbol) && SEND_ID.containsMatchIn(c.id)
     }
 
+    /** A row in Settings is pressed as a whole, but its state is on the switch inside it. */
+    fun isOn(c: Control) = c.on || c.right > c.left && controls.any { it !== c && it.role == Role.SWITCH && it.on && it.left >= c.left && it.right <= c.right && it.top >= c.top && it.bottom <= c.bottom }
+
+    /** Apps where names are shown apart from each other, so a name alone does not prove that nobody else is chosen. */
     val requiresRecipientOnScreen get() = app in SOCIAL_APPS
 
     /**
@@ -63,7 +67,7 @@ data class Screen(
         val ticked = controls.filter { it.role == Role.ITEM && it.on }
         if (ticked.isNotEmpty()) return ticked.size == 1 && same(ticked[0].label, name)
         val send = sendButtons.map { (it.top + it.bottom) / 2 }
-        val near = words.filter { w -> w.bottom <= height * 0.2 || send.any { kotlin.math.abs(it - (w.top + w.bottom) / 2) <= height * 0.08 } }
+        val near = nearSend()
         if (near.any { w -> !same(w.text, name) && holds(w.text, name) && MORE.containsMatchIn(w.text) }) return false
         if (requiresRecipientOnScreen && send.isNotEmpty()) {
             // Separate recipient chips are separate nodes, even for “Name” and “+1”.
@@ -75,6 +79,27 @@ data class Screen(
         if (controls.size in 1..4) texts.firstOrNull { holds(it, name) && '?' in it }?.let { return !MORE.containsMatchIn(it) }
         return null
     }
+
+    private fun nearSend(): List<Word> {
+        val send = sendButtons.map { (it.top + it.bottom) / 2 }
+        return words.filter { w -> w.bottom <= height * 0.2 || send.any { kotlin.math.abs(it - (w.top + w.bottom) / 2) <= height * 0.08 } }
+    }
+
+    /**
+     * Somebody else may be named in the heading or beside the send button. The app's own words, such as "View once", are not names, and neither
+     * are times and whole sentences. [known] is what stood in the heading of the right chat, such as that person's other name.
+     */
+    fun namesSomeoneElse(name: String, known: Set<String>) = nearSend().any { w ->
+        val text = w.text.trim()
+        fun apps(shown: String, sent: String) = Vocabulary.HIDDEN !in sent && same(shown, text)
+        when {
+            same(text, name) || known.any { same(it, text) } || textsForAi.any { apps(it, it) } || controls.any { c -> apps(c.label, c.forAi) || c.within.any { apps(it, c.forAi) } } -> false
+            OTHERS.containsMatchIn(text) -> true
+            text.none(Char::isLetter) -> text.count(Char::isDigit) >= 6
+            else -> text.split(' ').size <= 3 && !(holds(text, name) && !MORE.containsMatchIn(text))
+        }
+    }
+    val heading: Set<String> get() = words.filter { it.bottom <= height * 0.2 }.map { it.text.trim() }.toSet()
 
     /** The page is about [name]. Text beside a send button does not count here, because it can also be a setting such as "View twice". */
     fun isHeadedBy(name: String) = words.any { it.bottom <= height * 0.2 && same(it.text, name) }
@@ -90,6 +115,7 @@ data class Screen(
         val SOCIAL_APPS = setOf("com.whatsapp", "com.whatsapp.w4b", "com.instagram.android", "com.instagram.lite")
         val SEND_ID = Regex("(^|[_-]|(?<=[a-z])(?=S))[sS]end($|[_-]|[A-Z])")
         val SEND = Regex("\\bsend\\b|भेज|पाठव", RegexOption.IGNORE_CASE)
+        val OTHERS = Regex("\\+ ?\\d|(,|&|\\band\\b|और) ?\\d+|\\d+ (others?|more|people|लोग|अन्य)", RegexOption.IGNORE_CASE)
         val MORE = Regex(",|&|\\+|\\band\\b|\\bothers?\\b|और|अन्य", RegexOption.IGNORE_CASE)
     }
 }

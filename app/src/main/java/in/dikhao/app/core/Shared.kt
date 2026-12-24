@@ -24,7 +24,7 @@ object Shared {
             .put("goal", JSONObject(lesson.goal)).put("success", JSONObject(lesson.success))
             .put("steps", JSONArray(lesson.steps.flatMap { s ->
                 // One button per step, so each can be matched to the other phone by itself.
-                s.actions.map { a -> JSONObject().put("say", JSONObject(s.say)).put("why", JSONObject(s.why)).put("types", a.types).put("any", a.any).put("label", if (a.any) "own choice" else a.target.forAi).put("role", a.target.role.name).put("symbol", a.target.symbol) }
+                s.actions.map { a -> JSONObject().put("say", JSONObject(s.say)).put("why", JSONObject(s.why)).put("types", a.types).put("any", a.any).put("label", if (a.any) "own choice" else a.target.forAi).put("role", a.target.role.name).put("symbol", a.target.symbol).put("on", a.on) }
             })).toString()
     }
 
@@ -52,7 +52,7 @@ object Shared {
                 val cue = if (role == Role.KEY && label.length <= 2 && label.all(Char::isDigit))
                     original + mapOf("hi" to "'$label' दबाइए।", "en" to "Press '$label'.", "mr" to "'$label' दाबा.")
                 else original
-                Step(cue, said(s.getJSONObject("why")), listOf(Action(s.getBoolean("types"), Target(label, "", role, symbol = s.optBoolean("symbol")), any = s.optBoolean("any"))))
+                Step(cue, said(s.getJSONObject("why")), listOf(Action(s.getBoolean("types"), Target(label, "", role, symbol = s.optBoolean("symbol")), any = s.optBoolean("any"), on = if (s.has("on")) s.getBoolean("on") else null)))
             },
             emptyList(), emptySet(), borrowed = true,
         )
