@@ -34,6 +34,7 @@ import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.border
 import androidx.compose.foundation.selection.toggleable
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.material3.ButtonDefaults
@@ -123,7 +124,7 @@ fun DikhaoApp() {
 
 /** How far along a page is, so that going on moves one way and going back moves the other. */
 private fun depth(page: Page) = when (page) {
-    Page.Language -> 0
+    Page.Welcome, Page.Language -> 0
     Page.Home -> 1
     is Page.Access, Page.ChooseApp, Page.Opening, is Page.Message -> 2
     is Page.WhatWasIt, is Page.Consent -> 3
@@ -136,7 +137,7 @@ private fun depth(page: Page) = when (page) {
 
 @Composable
 private fun Pages() {
-    BackHandler(Dikhao.page != Page.Home && Dikhao.page != Page.Language) { Dikhao.cancel() }
+    BackHandler(Dikhao.page != Page.Home && Dikhao.page != Page.Welcome && (Dikhao.page != Page.Language || Dikhao.afterLanguage == Page.Home)) { Dikhao.cancel() }
     Surface(Modifier.fillMaxSize(), color = Cream) {
         AnimatedContent(Dikhao.page, contentKey = { it::class }, label = "page", transitionSpec = {
             val way = if (depth(targetState) >= depth(initialState)) 1 else -1
@@ -144,6 +145,7 @@ private fun Pages() {
                 (slideOutHorizontally(tween(260, easing = FastOutSlowInEasing)) { -way * it / 14 } + fadeOut(tween(140)))
         }) { page ->
             when (page) {
+                Page.Welcome -> Welcome()
                 Page.Language -> Language()
                 Page.Home -> Home()
                 is Page.Access -> Access()
@@ -293,47 +295,71 @@ internal fun VoicePreview(language: String, message: String, label: String) {
 @Composable
 private fun Language() {
     var choice by rememberSaveable { mutableStateOf(Dikhao.language) }
-    val hindi = choice == "hi"
+    fun say(hi: String, en: String) = if (choice == "hi") hi else en
+    val context = LocalContext.current
+    val importing = Dikhao.afterLanguage != Page.Home
     PageFrame(actions = {
-        Main(if (hindi) "आगे बढ़ें" else "Continue") {
+        Main(if (importing) say("आगे बढ़ें", "Continue") else say("हो गया", "Done")) {
             Dikhao.choose(choice)
             Dikhao.page = Dikhao.afterLanguage
             Dikhao.afterLanguage = Page.Home
         }
     }) {
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            Mark(48.dp, draws = true)
-            Text(if (hindi) "दिखाओ" else "Dikhao", Modifier.weight(1f), style = MaterialTheme.typography.titleLarge)
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text(say("सेटिंग्स", "Settings"), Modifier.weight(1f), style = MaterialTheme.typography.headlineLarge)
             val night = Dikhao.night ?: isSystemInDarkTheme()
             val change = LocalNewLook.current
             var middle by remember { mutableStateOf(Offset.Zero) }
             Box(Modifier.clip(CircleShape).onGloballyPositioned { middle = it.boundsInRoot().center }
                 .toggleable(night, role = Role.Switch) { change(middle, it) }
-                .semantics { contentDescription = if (hindi) "रात वाले रंग" else "Night colours" }) { SunAndMoon() }
+                .semantics { contentDescription = say("रात वाले रंग", "Dark mode") }) { SunAndMoon() }
         }
-        Big("अपनी भाषा चुनिए\nChoose your language")
-        Body(if (hindi) "अपने फ़ोन पर एक बार देखकर, खुद करना सीखिए।" else "Watch once, then try it yourself on your phone.", Quiet)
-        for ((code, name) in listOf("hi" to "हिन्दी", "en" to "English")) {
-            val chosen = choice == code
-            Surface(
-                selected = chosen, onClick = { choice = code },
-                shape = RoundedCornerShape(22.dp), color = animateColorAsState(if (chosen) Mint else Card, tween(260), label = "chosen").value,
-                border = BorderStroke(if (chosen) 2.dp else 1.dp, if (chosen) Teal else Line),
-                modifier = Modifier.fillMaxWidth(),
-            ) {
-                Row(Modifier.padding(20.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Text(name, Modifier.weight(1f), style = MaterialTheme.typography.headlineMedium, color = Ink)
-                    if (chosen) Mark(34.dp, draws = true) else Spacer(Modifier.size(30.dp).border(2.dp, Quiet, CircleShape))
+        Text(say("भाषा", "Language"), style = MaterialTheme.typography.titleLarge)
+        Choices {
+            for ((code, name) in listOf("hi" to "हिन्दी", "en" to "English")) {
+                if (code == "en") Between()
+                val selected = choice == code
+                Row(Modifier.fillMaxWidth().selectable(selected, role = Role.RadioButton) { choice = code }
+                    .heightIn(min = 54.dp).padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text(name, Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge)
+                    if (selected) Box(Modifier.size(24.dp).background(Teal, CircleShape), contentAlignment = Alignment.Center) {
+                        Glyph(Symbol.Check, OnTeal, 16.dp)
+                    } else Spacer(Modifier.size(23.dp).border(1.dp, Quiet, CircleShape))
                 }
             }
         }
-        VoicePreview(choice, if (hindi) "नमस्ते। जहाँ गोला दिखे, वहाँ दबाइए।" else "Welcome. Tap the button inside the circle.",
-            if (hindi) "आवाज़ सुनिए" else "Hear a preview")
+        Text(say("आवाज़", "Voice guidance"), style = MaterialTheme.typography.titleLarge)
         Choices {
-            OnOffChoice(if (hindi) "बोलकर समझाएँ" else "Read guidance aloud", Dikhao.speakAloud, set = Dikhao::setSpeech)
+            OnOffChoice(say("बोलकर समझाएँ", "Read steps aloud"), Dikhao.speakAloud, set = Dikhao::setSpeech)
             Between()
-            OnOffChoice(if (hindi) "धीरे बोलें" else "Speak more slowly", Dikhao.slowSpeech, set = Dikhao::chooseSlowSpeech)
+            OnOffChoice(say("धीरे बोलें", "Speak more slowly"), Dikhao.slowSpeech, set = Dikhao::chooseSlowSpeech)
+            Between()
+            Column(Modifier.padding(horizontal = 6.dp)) {
+                VoicePreview(choice, say("नमस्ते। जहाँ गोला दिखे, वहाँ दबाइए।", "Welcome. Tap the button inside the circle."),
+                    say("आवाज़ सुनिए", "Listen to a sample"))
+            }
         }
+        if (!importing) {
+            Text(say("दिखाओ के बारे में", "Using Dikhao"), style = MaterialTheme.typography.titleLarge)
+            Choices {
+                Choice(say("परिचय फिर देखें", "Replay introduction")) {
+                    Dikhao.choose(choice)
+                    Dikhao.page = Page.Welcome
+                }
+                Between()
+                Choice(say("स्क्रीन की अनुमति", "Screen access")) {
+                    Dikhao.choose(choice)
+                    if (Dikhao.connected) openAccess(context) else Dikhao.page = Page.Access(Page.Home)
+                }
+            }
+        }
+    }
+}
+
+private fun openAccess(context: android.content.Context) {
+    runCatching { context.startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)) }.onFailure {
+        Dikhao.page = Page.Message(t("सेटिंग नहीं खुली", "Couldn’t open Settings"),
+            t("फ़ोन की सेटिंग में सुलभता खोजें और Dikhao चुनें।", "Search for Accessibility in your phone settings, then choose Dikhao."))
     }
 }
 
@@ -411,7 +437,7 @@ private fun Message(page: Page.Message) = PageFrame(actions = { Main(t("ठी�
 @Composable
 private fun Access() {
     val context = LocalContext.current
-    PageFrame(actions = { Main(t("सेटिंग खोलें", "Open settings")) { context.startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)) } }) {
+    PageFrame(actions = { Main(t("सेटिंग खोलें", "Open settings")) { openAccess(context) } }) {
         Mark(64.dp, draws = true)
         Big(t("एक अनुमति चाहिए", "One permission is needed"))
         Body(t("सही बटन दिखाने के लिए दिखाओ को स्क्रीन देखनी होती है। यह काम घर का कोई सदस्य एक बार कर दे।", "To point at the right button, Dikhao must see the screen. A family member can set this up once."))

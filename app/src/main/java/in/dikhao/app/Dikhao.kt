@@ -25,6 +25,7 @@ import java.util.UUID
 data class Noticed(val label: String, val step: Int?, val why: Map<String, String>)
 
 sealed interface Page {
+    data object Welcome : Page
     data object Language : Page
     data object Home : Page
     data class Access(val then: Page) : Page
@@ -93,7 +94,10 @@ object Dikhao {
         slowSpeech = context.getSharedPreferences("dikhao", 0).getBoolean("slowSpeech", false)
         context.getSharedPreferences("dikhao", 0).let { if (it.contains("night")) night = it.getBoolean("night", false) }
         val saved = context.getSharedPreferences("dikhao", 0).getString("language", null)
-        if (saved == null) page = Page.Language else language = saved
+        if (saved == null) {
+            language = if (context.resources.configuration.locales[0].language == "hi") "hi" else "en"
+            page = Page.Welcome
+        } else language = saved
         lessons += folder.listFiles { f -> f.extension == "json" }.orEmpty().sortedByDescending { it.lastModified() }.mapNotNull { f -> runCatching { Lesson.fromJson(f.readText()) }.getOrNull() }
     }
 
@@ -189,6 +193,7 @@ object Dikhao {
         asked++
         clearDraft()
         cancelOpen?.invoke()
+        if (page == Page.Welcome) page = Page.Language
         if (page == Page.Language) afterLanguage = Page.Opening else page = Page.Opening
         cancelOpen = OtherPhones.open(context, file) { result ->
             cancelOpen = null
