@@ -21,15 +21,19 @@ import androidx.compose.ui.unit.sp
 class Palette(
     val cream: Color, val card: Color, val mint: Color, val deep: Color, val line: Color,
     val ink: Color, val quiet: Color, val teal: Color, val onTeal: Color, val marigold: Color,
+    /** Only for taking something away. */
+    val alert: Color, val onAlert: Color,
 )
 
 val Day = Palette(
     cream = Color(0xFFF5F6F6), card = Color.White, mint = Color(0xFFE3F4E9), deep = Color(0xFF151C19), line = Color(0xFFE1E5E3),
     ink = Color(0xFF151C19), quiet = Color(0xFF525C58), teal = Color(0xFF175742), onTeal = Color.White, marigold = Color(0xFFFFA000),
+    alert = Color(0xFFA3271B), onAlert = Color.White,
 )
 val Night = Palette(
     cream = Color(0xFF101413), card = Color(0xFF1D2421), mint = Color(0xFF223C30), deep = Color(0xFF223C30), line = Color(0xFF3A524E),
     ink = Color(0xFFF5F8F6), quiet = Color(0xFFB9C7C3), teal = Color(0xFFA5E5BC), onTeal = Color(0xFF06302B), marigold = Color(0xFFFFB433),
+    alert = Color(0xFFFFB4A6), onAlert = Color(0xFF3B0A04),
 )
 
 private val LocalPalette = compositionLocalOf { Day }
@@ -46,6 +50,9 @@ val Quiet @Composable @ReadOnlyComposable get() = LocalPalette.current.quiet
 val Teal @Composable @ReadOnlyComposable get() = LocalPalette.current.teal
 val OnTeal @Composable @ReadOnlyComposable get() = LocalPalette.current.onTeal
 val Marigold @Composable @ReadOnlyComposable get() = LocalPalette.current.marigold
+val Alert @Composable @ReadOnlyComposable get() = LocalPalette.current.alert
+val OnAlert @Composable @ReadOnlyComposable get() = LocalPalette.current.onAlert
+val AtNight @Composable @ReadOnlyComposable get() = LocalPalette.current === Night
 
 @Composable
 fun DikhaoTheme(night: Boolean, content: @Composable () -> Unit) {

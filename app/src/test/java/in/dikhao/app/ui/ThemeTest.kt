@@ -20,8 +20,10 @@ class ThemeTest {
             check("$look text on $where", p.ink, behind, 7f)
             check("$look quiet text on $where", p.quiet, behind, 4.5f)
             check("$look teal on $where", p.teal, behind, 4.5f)
+            check("$look delete on $where", p.alert, behind, 4.5f)
         }
         check("$look button", p.onTeal, p.teal, 4.5f)
+        check("$look delete button", p.onAlert, p.alert, 4.5f)
         check("$look dark card", Color.White, p.deep, 7f)
     }
 }

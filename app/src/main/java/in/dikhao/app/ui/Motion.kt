@@ -9,7 +9,6 @@ import android.view.Window
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearEasing
-import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.infiniteRepeatable
@@ -23,7 +22,14 @@ import `in`.dikhao.app.R
 import androidx.compose.foundation.interaction.InteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.Alignment
 import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -136,39 +142,64 @@ fun Modifier.rises(from: Dp, after: Int = 0): Modifier {
     return graphicsLayer { translationY = (1 - come.value) * from.toPx(); alpha = 0.3f + 0.7f * come.value }
 }
 
-/**
- * The circle is Dikhao's mark: a fingertip inside the ring that points the way.
- * [draws] makes the ring draw itself, [works] keeps it moving while there is something to wait for, and [cheers] sends out two rings.
- */
+/** Dikhao's one mark, the same as on the launcher: a finger pressing inside the ring, in a speech bubble. */
 @Composable
-fun Mark(size: Dp, draws: Boolean = false, works: Boolean = false, cheers: Boolean = false) {
-    if (!works && !cheers) {
-        Image(painterResource(R.drawable.icon_ring), null, Modifier.size(size).then(if (draws) Modifier.rises(6.dp) else Modifier))
-        return
-    }
-    val ring = remember { Animatable(if (draws || cheers) 0f else 1f) }
-    LaunchedEffect(Unit) { ring.animateTo(1f, tween(750, 80, FastOutSlowInEasing)) }
-    val cheer = remember { Animatable(0f) }
-    if (cheers) LaunchedEffect(Unit) { cheer.animateTo(1f, tween(1500, 650, LinearEasing)) }
-    var grow = 1f; var spin = 0f
-    if (works) {
-        val on = rememberInfiniteTransition(label = "works")
-        val g by on.animateFloat(0.86f, 1f, infiniteRepeatable(tween(1100, easing = FastOutSlowInEasing), RepeatMode.Reverse), label = "grow")
-        val s by on.animateFloat(0f, 360f, infiniteRepeatable(tween(2600, easing = LinearEasing)), label = "spin")
-        grow = g; spin = s
-    }
-    val gold = Marigold; val teal = Teal
-    Canvas(Modifier.size(size)) {
-        val w = this.size.minDimension
-        val r = w * 0.42f * grow
-        for (k in 0..1) {
-            val c = ((cheer.value - k * 0.25f) / 0.75f).coerceIn(0f, 1f)
-            if (c > 0f && c < 1f) drawCircle(gold.copy(alpha = 0.5f * (1 - c)), r * (1 + c * 0.9f), style = Stroke(w * 0.05f * (1 - c)))
+fun Mark(size: Dp, draws: Boolean = false) =
+    Image(painterResource(if (AtNight) R.drawable.icon_ring_night else R.drawable.icon_ring), null, Modifier.size(size).then(if (draws) Modifier.rises(6.dp) else Modifier))
+
+/** The mark while there is something to wait for: a short line goes round it. */
+@Composable
+fun MarkWorking(size: Dp) {
+    val turn = rememberInfiniteTransition(label = "works").animateFloat(0f, 360f, infiniteRepeatable(tween(1800, easing = LinearEasing)), label = "turn")
+    val track = Line; val line = Teal
+    Box(Modifier.size(size * 1.8f), contentAlignment = Alignment.Center) {
+        Canvas(Modifier.matchParentSize()) {
+            val wide = 5.dp.toPx()
+            val round = Size(this.size.width - wide, this.size.height - wide)
+            drawArc(track, 0f, 360f, false, Offset(wide / 2, wide / 2), round, style = Stroke(wide))
+            drawArc(line, turn.value - 90f, 80f, false, Offset(wide / 2, wide / 2), round, style = Stroke(wide, cap = StrokeCap.Round))
         }
-        drawArc(gold, -90f, 360f * ring.value, false, Offset(center.x - r, center.y - r), Size(r * 2, r * 2), style = Stroke(w * 0.11f, cap = StrokeCap.Round))
-        drawCircle(teal, w * 0.17f * (0.4f + 0.6f * ring.value))
-        if (works) rotate(spin) { drawCircle(teal, w * 0.045f, Offset(center.x, center.y - r)) }
+        Mark(size)
     }
+}
+
+/** The mark when a task is finished: it settles into place, two rings open round it, and a tick lands on it. */
+@Composable
+fun MarkDone(size: Dp) {
+    val come = remember { Animatable(0f) }
+    val rings = remember { Animatable(0f) }
+    val tick = remember { Animatable(0f) }
+    LaunchedEffect(Unit) {
+        launch { come.animateTo(1f, spring(dampingRatio = 0.6f, stiffness = 260f)) }
+        launch { rings.animateTo(1f, tween(1300, 250, LinearEasing)) }
+        tick.animateTo(1f, tween(320, 420, FastOutSlowInEasing))
+    }
+    val gold = Marigold
+    Box(Modifier.size(size * 1.6f), contentAlignment = Alignment.Center) {
+        Canvas(Modifier.matchParentSize()) {
+            for (k in 0..1) {
+                val open = ((rings.value - k * 0.25f) / 0.75f).coerceIn(0f, 1f)
+                if (open > 0f && open < 1f) drawCircle(gold.copy(alpha = 0.6f * (1 - open)), this.size.minDimension * (0.3f + 0.2f * open), style = Stroke(6.dp.toPx() * (1 - open)))
+            }
+        }
+        Box(Modifier.size(size).graphicsLayer { val s = 0.7f + 0.3f * come.value; scaleX = s; scaleY = s }) {
+            Mark(size)
+            Box(Modifier.align(Alignment.TopEnd).offset(size * 0.1f, -size * 0.08f).graphicsLayer { scaleX = tick.value; scaleY = tick.value }
+                .size(size * 0.38f).background(Cream, CircleShape).padding(3.dp).background(Teal, CircleShape), contentAlignment = Alignment.Center) {
+                Glyph(Symbol.Check, OnTeal, size * 0.2f)
+            }
+        }
+    }
+}
+
+/** How many of [n] things show by now, as they appear one after another. They do it once, also when the phone is turned. */
+@Composable
+fun oneByOne(n: Int, each: Int, after: Int = 0): Int {
+    var over by rememberSaveable(n) { mutableStateOf(false) }
+    val count = remember(n) { Animatable(if (over) n.toFloat() else 0f) }
+    LaunchedEffect(n) { count.animateTo(n.toFloat(), tween(n * each, after, LinearEasing)); over = true }
+    val shown by remember(n) { derivedStateOf { count.value.toInt() } }
+    return shown
 }
 
 /** Sun by day, moon by night. The knob is solid and the picture inside it changes as it slides. */
@@ -216,8 +247,8 @@ private val petals = kotlin.random.Random(5).let { r -> List(26) { (it + r.nextF
 @Composable
 fun Petals() {
     val fall = remember { Animatable(0f) }
-    LaunchedEffect(Unit) { fall.animateTo(1f, tween(3600, 350, LinearEasing)) }
-    val gold = Marigold; val deep = Color(0xFFF07C00)
+    LaunchedEffect(Unit) { fall.animateTo(1f, tween(2600, 300, LinearEasing)) }
+    val gold = Marigold; val deep = Color(0xFFF07C00); val leaf = Color(0xFF4AA479)
     Canvas(Modifier.fillMaxSize()) {
         val t = fall.value
         if (t > 0f && t < 1f) for ((i, petal) in petals.withIndex()) {
@@ -228,7 +259,7 @@ fun Petals() {
             val y = -20.dp.toPx() + own * size.height * (0.55f + 0.4f * seed)
             val s = (7 + 5 * seed).dp.toPx()
             rotate(own * 300f * (if (i % 2 == 0) 1 else -1) + i * 40f, Offset(x, y)) {
-                drawOval((if (i % 3 == 0) deep else gold).copy(alpha = (1 - own) * 0.95f), Offset(x - s / 2, y - s), Size(s, s * 2))
+                drawOval((if (i % 5 == 0) leaf else if (i % 3 == 0) deep else gold).copy(alpha = (1 - own) * 0.95f), Offset(x - s / 2, y - s), Size(s, s * 2))
             }
         }
     }

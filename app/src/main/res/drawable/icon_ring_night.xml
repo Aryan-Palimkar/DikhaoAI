@@ -1,0 +1,10 @@
+<!-- The same mark, a little lighter so that it can be seen on a dark page. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="48dp" android:height="48dp" android:viewportWidth="48" android:viewportHeight="48">
+    <path android:fillColor="#23694F" android:pathData="M2,11 Q2,2 11,2 H23 C37,2 46,11 46,23 C46,35 37,44 23,44 H17 L7,47 Q2,48 2,43 Z"/>
+    <path android:strokeColor="#E2F8D9" android:strokeWidth="3.6" android:strokeLineCap="round"
+        android:pathData="M17.4,34.6 A13,13 0,1 1,34.6 17.4"/>
+    <path android:fillColor="#B3F17C" android:pathData="M23,16 A7,7 0,1 1,23 30 A7,7 0,1 1,23 16"/>
+    <path android:fillColor="#FFFFFF" android:strokeColor="#23694F" android:strokeWidth="1.8" android:strokeLineJoin="round"
+        android:pathData="M23,23 L40,29 L33.5,32.3 L30,39 Z"/>
+</vector>

@@ -74,6 +74,10 @@ internal fun Home() {
         shelf = Shelf.All
     }
     BackHandler(searching || shelf != Shelf.All) { reset() }
+    // After the last lesson is deleted there is nothing left to filter.
+    LaunchedEffect(saved.isEmpty()) { if (saved.isEmpty()) reset() }
+    var deleting by rememberSaveable { mutableStateOf<String?>(null) }
+    saved.firstOrNull { it.id == deleting }?.let { DeleteLesson(it) { deleting = null } }
     val backdrop = rememberGraphicsLayer()
     var dockHeight by remember { mutableStateOf(72.dp) }
     val density = LocalDensity.current
@@ -130,7 +134,7 @@ internal fun Home() {
                     }
                 }
                 itemsIndexed(visible, key = { _, lesson -> lesson.id }) { index, lesson ->
-                    LessonRow(lesson, index, visible.size)
+                    LessonRow(lesson, index, visible.size, Modifier.animateItem()) { deleting = lesson.id }
                 }
                 if (clock && shelf == Shelf.All && !searching) item {
                     Spacer(Modifier.height(18.dp))
@@ -169,14 +173,14 @@ private fun Modifier.group(index: Int, count: Int, background: Color): Modifier 
 }
 
 @Composable
-private fun LessonRow(lesson: Lesson, index: Int, count: Int) {
+private fun LessonRow(lesson: Lesson, index: Int, count: Int, modifier: Modifier, delete: () -> Unit) {
     val starred = lesson.id in Dikhao.stars
     val goal = lesson.goal.inLanguage(Dikhao.language)
-    Column(Modifier.group(index, count, Card)) {
+    Column(modifier.group(index, count, Card)) {
         if (index > 0) Box(Modifier.padding(start = 66.dp)) { Between() }
         Row(Modifier.fillMaxWidth().padding(end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
             Row(Modifier.weight(1f).clickable(role = Role.Button) { Dikhao.page = Page.Ready(lesson) }
-                .heightIn(min = 80.dp).padding(horizontal = 14.dp, vertical = 13.dp),
+                .heightIn(min = 72.dp).padding(start = 14.dp, end = 14.dp, top = 13.dp, bottom = 6.dp),
                 horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
                 AppIcon(lesson.app, 40.dp)
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
@@ -194,8 +198,24 @@ private fun LessonRow(lesson: Lesson, index: Int, count: Int) {
                 Glyph(Symbol.Star, if (starred) Teal else Quiet, 20.dp, starred)
             }
         }
+        // On its own line and on the other side from the star, so that one is never pressed for the other.
+        Row(Modifier.padding(start = 54.dp, bottom = 4.dp).clip(CircleShape)
+            .clickable(role = Role.Button, onClickLabel = t("पाठ हटाएँ", "Delete lesson"), onClick = delete)
+            .semantics { contentDescription = t("पाठ हटाएँ, $goal", "Delete lesson, $goal") }
+            .heightIn(min = 48.dp).padding(horizontal = 12.dp),
+            horizontalArrangement = Arrangement.spacedBy(7.dp), verticalAlignment = Alignment.CenterVertically) {
+            Glyph(Symbol.Delete, Alert, 19.dp)
+            Text(t("हटाएँ", "Delete"), color = Alert, style = MaterialTheme.typography.titleMedium)
+        }
     }
 }
+
+/** Asked once, wherever a lesson can be deleted. */
+@Composable
+internal fun DeleteLesson(lesson: Lesson, close: () -> Unit) =
+    Sure(t("यह पाठ हटा दें?", "Delete this lesson?"), lesson.goal.inLanguage(Dikhao.language),
+        t("इसे वापस नहीं लाया जा सकेगा। ${lesson.appName} में कुछ नहीं बदलेगा।", "This cannot be undone. Nothing changes in ${lesson.appName}."),
+        t("हटाएँ", "Delete"), t("रहने दें", "Keep"), close) { close(); Dikhao.delete(lesson) }
 
 internal fun stepsLabel(lesson: Lesson): String {
     val n = lesson.steps.size
@@ -297,10 +317,8 @@ internal fun ChooseApp() {
     Box(Modifier.fillMaxSize().safeDrawingPadding(), contentAlignment = Alignment.TopCenter) {
         LazyColumn(Modifier.widthIn(max = 620.dp).fillMaxSize(), contentPadding = PaddingValues(18.dp)) {
             item {
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    RoundAction(Symbol.Back, t("वापस", "Back")) { Dikhao.cancel() }
-                    Text(t("ऐप चुनें", "Choose an app"), style = MaterialTheme.typography.headlineMedium)
-                }
+                TopBar(t("ऐप चुनें", "Choose an app"), large = true)
+                Spacer(Modifier.height(8.dp))
                 Body(t("✓ दिखने पर काम करके दिखाएँ। पूरा होने पर ✓ दबाएँ।",
                     "Wait for ✓, show the task, then tap ✓ to finish."), Quiet)
                 Text(t("काल्पनिक जानकारी इस्तेमाल करें। भेजने से पहले आप जाँच सकेंगे।",

@@ -264,11 +264,14 @@ object Dikhao {
         afterLanguage = Page.Home
         asked++
         clearDraft()
-        page = ((page as? Page.Access)?.then as? Page.Ready) ?: Page.Home
+        page = ((page as? Page.Access)?.then as? Page.Ready) ?: (page as? Page.AskHelp)?.let { Page.Ready(it.lesson) } ?: Page.Home
     }
 
+    /** A practice that ends late must not bring a deleted lesson back. */
+    private val gone = mutableSetOf<String>()
+
     fun save(lesson: Lesson) {
-        if (lesson.id == ClockTimer.SAMPLE) return
+        if (lesson.id == ClockTimer.SAMPLE || lesson.id in gone) return
         val file = File(folder, "${lesson.id}.json")
         // The list is sorted by this date. Keep it, so a lesson never moves after practice.
         val made = file.lastModified()
@@ -288,9 +291,13 @@ object Dikhao {
         if (ways.isNotEmpty() && lessons.any { it.id == lesson.id }) File(folder, "${lesson.id}.ways").writeText(JSONObject(ways).toString())
     }
 
+    /** Everything kept for this lesson goes: its steps, the ways back, its star and the copy made for sending. */
     fun delete(lesson: Lesson) {
+        if (lesson.id == ClockTimer.SAMPLE) return
+        gone += lesson.id
         File(folder, "${lesson.id}.json").delete()
         File(folder, "${lesson.id}.ways").delete()
+        File(context.cacheDir, "shared").deleteRecursively()
         if (lesson.id in stars) star(lesson.id, false)
         lessons.removeAll { it.id == lesson.id }
         page = Page.Home

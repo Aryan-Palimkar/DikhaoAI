@@ -45,13 +45,16 @@ internal enum class Symbol(val path: String) {
     Timer("M20 14a8 8 0 1 1-16 0a8 8 0 1 1 16 0 M10 2h4 M12 10v4l3 1 M18 7l1.5-1.5"),
     Star("M12 2.5l3 6 6.6 1-4.8 4.7 1.1 6.6-5.9-3.1-5.9 3.1 1.1-6.6-4.8-4.7 6.6-1Z"),
     Info("M22 12a10 10 0 1 1-20 0a10 10 0 1 1 20 0 M12 11v5M12 7.5v.2"),
-    Play("M7 4l13 8-13 8Z")
+    Play("M7 4l13 8-13 8Z"),
+    Minus("M6 12h12"),
+    Send("M21 3 3 10l8 3 3 8ZM21 3 11 13"),
+    Delete("M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11v5M14 11v5")
 }
 
 @Composable
-internal fun Glyph(icon: Symbol, color: Color = Ink, size: Dp = 21.dp, solid: Boolean = false) {
+internal fun Glyph(icon: Symbol, color: Color = Ink, size: Dp = 21.dp, solid: Boolean = false, modifier: Modifier = Modifier) {
     val path = remember(icon) { PathParser().parsePathString(icon.path).toPath() }
-    Canvas(Modifier.size(size)) {
+    Canvas(modifier.size(size)) {
         scale(this.size.width / 24f, pivot = Offset.Zero) {
             if (solid) drawPath(path, color)
             drawPath(path, color, style = Stroke(1.85f, cap = StrokeCap.Round, join = StrokeJoin.Round))

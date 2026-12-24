@@ -43,7 +43,17 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.text.style.TextDecoration
-import kotlinx.coroutines.delay
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.foundation.layout.RowScope
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
+import kotlin.math.abs
+import kotlin.math.roundToInt
 import `in`.dikhao.app.Noticed
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.platform.LocalDensity
@@ -87,6 +97,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.LocalContext
@@ -142,7 +153,7 @@ private fun Pages() {
     }
     BackHandler(Dikhao.page != Page.Home && Dikhao.page != Page.Welcome && (Dikhao.page != Page.Language || Dikhao.afterLanguage == Page.Home)) { Dikhao.cancel() }
     Surface(Modifier.fillMaxSize(), color = Cream) {
-        AnimatedContent(Dikhao.page, contentKey = { it::class }, label = "page", transitionSpec = {
+        AnimatedContent(Dikhao.page, contentKey = { if (it is Page.Result) it else it::class }, label = "page", transitionSpec = {
             val way = if (depth(targetState) >= depth(initialState)) 1 else -1
             (slideInHorizontally(tween(280, easing = FastOutSlowInEasing)) { way * it / 9 } + fadeIn(tween(180, 35))) togetherWith
                 (slideOutHorizontally(tween(260, easing = FastOutSlowInEasing)) { -way * it / 14 } + fadeOut(tween(140)))
@@ -182,18 +193,61 @@ internal fun PageFrame(actions: @Composable ColumnScope.() -> Unit = {}, content
         }
     }
 
+/** The top of every page that can be left: a way back, then what the page belongs to. A page with no way back passes null for [press]. */
 @Composable
-internal fun Main(text: String, press: () -> Unit) {
+internal fun TopBar(title: String = "", app: String? = null, large: Boolean = false, icon: Symbol = Symbol.Back, label: String = t("वापस", "Back"),
+                    press: (() -> Unit)? = { Dikhao.cancel() }, end: @Composable RowScope.() -> Unit = {}) =
+    Row(Modifier.fillMaxWidth().heightIn(min = 48.dp), Arrangement.spacedBy(10.dp), Alignment.CenterVertically) {
+        if (press != null) RoundAction(icon, label, press = press)
+        // With very large text the name needs the room more than the picture does.
+        if (app != null && LocalDensity.current.fontScale < 1.6f) AppIcon(app, 30.dp)
+        Text(title, if (large) Modifier.weight(1f).semantics { heading() } else Modifier.weight(1f),
+            style = if (large) MaterialTheme.typography.headlineMedium else MaterialTheme.typography.titleMedium)
+        end()
+    }
+
+/** The top of a page whose work would be lost by leaving. The Back key asks the same question. */
+@Composable
+private fun UnsavedBar(title: String, app: String? = null) {
+    var asking by rememberSaveable { mutableStateOf(false) }
+    BackHandler { asking = true }
+    TopBar(title, app, icon = Symbol.Close, label = t("छोड़ दें", "Discard"), press = { asking = true })
+    if (asking) Sure(t("इसे छोड़ दें?", "Discard this?"), null, t("यह अभी सहेजा नहीं गया है। छोड़ने पर काम फिर से दिखाना होगा।", "It is not saved yet. You would have to show the task again."),
+        t("छोड़ दें", "Discard"), t("रहने दें", "Keep"), { asking = false }) { asking = false; Dikhao.cancel() }
+}
+
+/** Asks once before something is lost. The Back key means no. */
+@Composable
+internal fun Sure(title: String, name: String?, note: String, yes: String, no: String, close: () -> Unit, go: () -> Unit) =
+    Dialog(close, DialogProperties(usePlatformDefaultWidth = false)) {
+        Column(Modifier.padding(20.dp).widthIn(max = 420.dp).fillMaxWidth().clip(RoundedCornerShape(28.dp)).background(Cream)
+            .verticalScroll(rememberScrollState()).padding(22.dp), Arrangement.spacedBy(12.dp)) {
+            Text(title, Modifier.semantics { heading() }, color = Ink, style = MaterialTheme.typography.headlineMedium)
+            if (name != null) Text(name, color = Ink, style = MaterialTheme.typography.titleLarge)
+            Body(note, Quiet)
+            Spacer(Modifier.size(2.dp))
+            Main(yes, Alert, OnAlert, go)
+            Second(no, close)
+        }
+    }
+
+@Composable
+internal fun Main(text: String, color: Color = Teal, ink: Color = OnTeal, press: () -> Unit) {
     val touch = remember { MutableInteractionSource() }
-    Button(press, Modifier.fillMaxWidth().heightIn(min = 54.dp).gives(touch), shape = RoundedCornerShape(17.dp), interactionSource = touch) { Text(text, style = MaterialTheme.typography.labelLarge, textAlign = TextAlign.Center) }
+    Button(press, Modifier.fillMaxWidth().heightIn(min = 54.dp).gives(touch), shape = Pressable, interactionSource = touch,
+        colors = ButtonDefaults.buttonColors(containerColor = color, contentColor = ink)) { Text(text, style = MaterialTheme.typography.labelLarge, textAlign = TextAlign.Center) }
 }
 
 @Composable
 internal fun Second(text: String, press: () -> Unit) {
     val touch = remember { MutableInteractionSource() }
-    OutlinedButton(press, Modifier.fillMaxWidth().heightIn(min = 52.dp).gives(touch), shape = RoundedCornerShape(17.dp), border = BorderStroke(1.dp, Line), interactionSource = touch,
+    OutlinedButton(press, Modifier.fillMaxWidth().heightIn(min = 52.dp).gives(touch), shape = Pressable, border = BorderStroke(1.dp, Line), interactionSource = touch,
         colors = ButtonDefaults.outlinedButtonColors(containerColor = Card, contentColor = Ink)) { Text(text, style = MaterialTheme.typography.labelLarge, textAlign = TextAlign.Center) }
 }
+
+/** Every large button and every card has the same corners. */
+private val Pressable = RoundedCornerShape(27.dp)
+private val Sheet = RoundedCornerShape(20.dp)
 
 /** A switch that is off must not look broken. */
 @Composable
@@ -202,13 +256,37 @@ private fun OnOff(on: Boolean) = Switch(on, null, colors = SwitchDefaults.colors
 /** Smaller choices, together in one card. */
 @Composable
 internal fun Choices(content: @Composable ColumnScope.() -> Unit) =
-    Surface(shape = RoundedCornerShape(17.dp), color = Card, border = BorderStroke(1.dp, Line), modifier = Modifier.fillMaxWidth()) { Column(content = content) }
+    Surface(shape = Sheet, color = Card, border = BorderStroke(1.dp, Line), modifier = Modifier.fillMaxWidth()) { Column(content = content) }
 
 @Composable
-internal fun Choice(text: String, color: Color = Ink, press: () -> Unit) =
+internal fun Choice(text: String, color: Color = Ink, icon: Symbol? = null, press: () -> Unit) =
     Row(Modifier.fillMaxWidth().clickable(role = Role.Button, onClick = press).heightIn(min = 52.dp).padding(horizontal = 18.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+        if (icon != null) { Glyph(icon, color); Spacer(Modifier.width(12.dp)) }
         Text(text, Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge, color = color)
-        Text("›", style = MaterialTheme.typography.headlineMedium, color = Teal)
+        if (icon == null) { Spacer(Modifier.width(10.dp)); Glyph(Symbol.Right, Teal, 18.dp) }
+    }
+
+/** Small print that opens when it is wanted. */
+@Composable
+private fun Fold(title: String, text: String) {
+    var open by rememberSaveable { mutableStateOf(false) }
+    val turn by animateFloatAsState(if (open) -90f else 90f, tween(200), label = "fold")
+    val state = if (open) t("खुला है", "Open") else t("बंद है", "Closed")
+    Choices {
+        Row(Modifier.fillMaxWidth().clickable(role = Role.Button) { open = !open }.semantics { stateDescription = state }
+            .heightIn(min = 52.dp).padding(horizontal = 18.dp, vertical = 10.dp), Arrangement.spacedBy(10.dp), Alignment.CenterVertically) {
+            Text(title, Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge, color = Teal)
+            Glyph(Symbol.Right, Teal, 18.dp, modifier = Modifier.rotate(turn))
+        }
+        if (open) Text(text, Modifier.padding(start = 18.dp, end = 18.dp, bottom = 16.dp), style = MaterialTheme.typography.bodyMedium, color = Quiet)
+    }
+}
+
+/** Changes to the other language, named in that language. */
+@Composable
+internal fun OtherLanguage(name: String, press: () -> Unit) =
+    Box(Modifier.heightIn(min = 48.dp).clip(CircleShape).clickable(role = Role.Button, onClick = press), contentAlignment = Alignment.Center) {
+        Text(name, Modifier.background(Card, CircleShape).padding(horizontal = 14.dp, vertical = 9.dp), color = Teal, style = MaterialTheme.typography.titleMedium)
     }
 
 @Composable
@@ -225,7 +303,7 @@ internal fun OnOffChoice(text: String, on: Boolean, note: String? = null, set: (
 internal fun Between() = HorizontalDivider(color = Line)
 
 @Composable
-internal fun Big(text: String) = Text(text, style = MaterialTheme.typography.headlineLarge)
+internal fun Big(text: String, align: TextAlign? = null) = Text(text, Modifier.semantics { heading() }, textAlign = align, style = MaterialTheme.typography.headlineLarge)
 @Composable
 internal fun Body(text: String, color: Color = Ink) = Text(text, style = MaterialTheme.typography.bodyLarge, color = color)
 
@@ -238,7 +316,8 @@ internal fun AppIcon(app: String, size: Dp = 44.dp) {
             android.graphics.Bitmap.createBitmap(144, 144, android.graphics.Bitmap.Config.ARGB_8888).also { d.setBounds(0, 0, 144, 144); d.draw(android.graphics.Canvas(it)) }.asImageBitmap()
         }.getOrNull()
     }
-    if (image != null) Image(image, null, Modifier.size(size)) else Mark(size)
+    if (image != null) Image(image, null, Modifier.size(size))
+    else Box(Modifier.size(size).background(Mint, CircleShape), contentAlignment = Alignment.Center) { Glyph(Symbol.Lessons, Teal, size * 0.5f) }
 }
 
 @Composable
@@ -303,15 +382,15 @@ private fun Language() {
     fun say(hi: String, en: String) = if (choice == "hi") hi else en
     val context = LocalContext.current
     val importing = Dikhao.afterLanguage != Page.Home
-    PageFrame(actions = {
-        Main(if (importing) say("आगे बढ़ें", "Continue") else say("हो गया", "Done")) {
-            Dikhao.choose(choice)
-            Dikhao.page = Dikhao.afterLanguage
-            Dikhao.afterLanguage = Page.Home
-        }
-    }) {
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text(say("सेटिंग्स", "Settings"), Modifier.weight(1f), style = MaterialTheme.typography.headlineLarge)
+    fun done() {
+        Dikhao.choose(choice)
+        Dikhao.page = Dikhao.afterLanguage
+        Dikhao.afterLanguage = Page.Home
+    }
+    // Going back keeps the chosen language, as the switches here are kept too.
+    BackHandler(!importing) { done() }
+    PageFrame(actions = { Main(if (importing) say("आगे बढ़ें", "Continue") else say("हो गया", "Done"), press = ::done) }) {
+        TopBar(say("सेटिंग्स", "Settings"), large = true, label = say("वापस", "Back"), press = if (importing) null else ::done) {
             val night = Dikhao.night ?: isSystemInDarkTheme()
             val change = LocalNewLook.current
             var middle by remember { mutableStateOf(Offset.Zero) }
@@ -370,15 +449,15 @@ private fun openAccess(context: android.content.Context) {
 
 @Composable
 private fun Message(page: Page.Message) = PageFrame(actions = { Main(t("ठीक है", "OK")) { Dikhao.cancel() } }) {
-    Spacer(Modifier.size(24.dp)); Mark(72.dp, draws = true); Big(page.title); Body(page.text)
+    TopBar()
+    Spacer(Modifier.size(12.dp)); Mark(72.dp, draws = true); Big(page.title); Body(page.text)
 }
 
 @Composable
 private fun Access() {
     val context = LocalContext.current
     PageFrame(actions = { Main(t("सेटिंग खोलें", "Open settings")) { openAccess(context) } }) {
-        RoundAction(Symbol.Back, t("वापस", "Back")) { Dikhao.cancel() }
-        Big(t("स्क्रीन की अनुमति", "Screen access"))
+        TopBar(t("स्क्रीन की अनुमति", "Screen access"), large = true)
         Body(t("सही बटन दिखाने के लिए दिखाओ को स्क्रीन देखनी होती है। यह काम घर का कोई सदस्य एक बार कर दे।", "To point at the right button, Dikhao must see the screen. A family member can set this up once."))
         for ((n, line) in listOf(t("सूची में Dikhao चुनिए", "Choose Dikhao in the list"), t("Use Dikhao चालू कीजिए", "Turn on Use Dikhao"), t("Allow दबाइए", "Press Allow")).withIndex()) Numbered(n + 1, line)
         Panel {
@@ -403,7 +482,7 @@ private fun Numbered(n: Int, text: String, note: String? = null) = Row(verticalA
 }
 
 @Composable
-internal fun Panel(content: @Composable ColumnScope.() -> Unit) = Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(17.dp)).background(Mint).padding(18.dp), Arrangement.spacedBy(8.dp), content = content)
+internal fun Panel(content: @Composable ColumnScope.() -> Unit) = Column(Modifier.fillMaxWidth().clip(Sheet).background(Mint).padding(18.dp), Arrangement.spacedBy(8.dp), content = content)
 
 /** One press the app kept to itself. The most likely button comes first, so that usually one tap is enough. */
 @Composable
@@ -412,10 +491,7 @@ private fun WhatWasIt(page: Page.WhatWasIt) {
     val name = remember(page.app) { runCatching { Dikhao.nameOf(page.app) }.getOrDefault("") }
     key(press.i, press.number) {
         PageFrame {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-                AppIcon(page.app, 48.dp)
-                Text(t("${page.of} में से ${press.number}", "Press ${press.number} of ${page.of}"), style = MaterialTheme.typography.bodyLarge, color = Teal)
-            }
+            UnsavedBar(t("${page.of} में से ${press.number}", "Press ${press.number} of ${page.of}"), page.app)
             Big(t("यहाँ क्या दबाया था?", "What did you press here?"))
             if (press.earlier != null || press.later != null) Panel {
                 // Where it was, in the order of the task, so that it is easy to remember.
@@ -457,12 +533,12 @@ private fun called(c: Control, page: Screen): String {
 
 @Composable
 private fun Consent(page: Page.Consent) {
-    var details by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
+    val name = remember(page.app) { runCatching { Dikhao.nameOf(page.app) }.getOrDefault("") }
     PageFrame(actions = {
         Main(t("AI से पाठ बनवाएँ", "Send to AI and make lesson")) { Dikhao.askAgain() }
         Second(t("बिना भेजे मिटाएँ", "Discard without sending")) { Dikhao.cancel() }
     }) {
-        AppIcon(page.app)
+        UnsavedBar(name, page.app)
         Big(t("पाठ बनाएँ?", "Make a lesson?"))
         Text(t("वीडियो नहीं बना। दिखाओ ने ${page.presses} काम और उनका क्रम याद रखा।",
             "Dikhao noted ${page.presses} actions in order. No video was recorded."), style = MaterialTheme.typography.titleMedium, color = Teal)
@@ -476,10 +552,7 @@ private fun Consent(page: Page.Consent) {
             Body(t("यहाँ ${page.hidden} बटनों के नाम निजी हो सकते थे, इसलिए छिपा दिए। शायद AI यह काम न समझ पाए।", "The names of ${page.hidden} things you pressed might be private, so they are hidden. The AI may not understand this task."))
             Text(t("ऐसा हो तो छोटा काम दिखाइए, या उसी काम का कोई दूसरा रास्ता।", "If so, show a shorter task or another way to do it."), style = MaterialTheme.typography.bodyMedium, color = Quiet)
         }
-        TextButton({ details = !details }) {
-            Body(if (details) t("जानकारी छिपाएँ", "Hide details") else t("क्या भेजा जाएगा?", "Review what will be sent"), Teal)
-        }
-        if (details) Text(page.preview, style = MaterialTheme.typography.bodyMedium)
+        Fold(t("क्या भेजा जाएगा?", "Review what will be sent"), page.preview)
     }
 }
 
@@ -487,10 +560,10 @@ private fun Consent(page: Page.Consent) {
 private fun Thinking(opening: Boolean = false) = PageFrame(actions = { Second(t("रद्द करें", "Cancel")) { Dikhao.cancel() } }) {
     Spacer(Modifier.size(48.dp))
     Column(Modifier.fillMaxWidth(), Arrangement.spacedBy(28.dp), Alignment.CenterHorizontally) {
-        Mark(78.dp, works = true)
+        MarkWorking(78.dp)
         val message = if (opening) t("पाठ जाँच रही हूँ…", "Checking the shared lesson…")
             else t("समझ रही हूँ कि आपने क्या किया…", "Working out what you did…")
-        Text(message, style = MaterialTheme.typography.headlineMedium, textAlign = TextAlign.Center)
+        Text(message, Modifier.semantics { liveRegion = LiveRegionMode.Polite }, style = MaterialTheme.typography.headlineMedium, textAlign = TextAlign.Center)
     }
 }
 
@@ -505,15 +578,14 @@ private fun OnlyFor(lesson: Lesson) {
 /** The teacher's own presses in order, and which of them the AI kept. This is what a lesson is made of. There is no video. */
 @Composable
 private fun HowItLearned(noticed: List<Noticed>) {
-    var shown by rememberSaveable(noticed.size) { mutableStateOf(0) }
-    LaunchedEffect(noticed) { while (shown < noticed.size) { delay(350); shown++ } }
+    val shown = oneByOne(noticed.size, 350)
     Panel {
         Text(t("AI ने आपके काम से यह सीखा", "How the AI learned this from you"), style = MaterialTheme.typography.titleLarge)
         noticed.forEachIndexed { i, n ->
             val kept = n.step != null
             val seen by animateFloatAsState(if (i < shown) 1f else 0.15f, tween(300), label = "seen")
             Row(Modifier.alpha(seen), verticalAlignment = Alignment.Top) {
-                Text(if (kept) "✓" else "–", Modifier.width(28.dp), style = MaterialTheme.typography.titleLarge, color = if (kept) Teal else Quiet)
+                Box(Modifier.padding(top = 2.dp, end = 10.dp)) { Glyph(if (kept) Symbol.Check else Symbol.Minus, if (kept) Teal else Quiet, 19.dp) }
                 Column(Modifier.weight(1f)) {
                     Text(n.label, style = MaterialTheme.typography.bodyLarge, color = if (kept) Ink else Quiet, textDecoration = if (kept) null else TextDecoration.LineThrough)
                     // The reason is said once, after the last of the presses it is about.
@@ -545,22 +617,17 @@ private fun LessonSteps(lesson: Lesson, review: Page.Review? = null) {
 
 @Composable
 private fun Review(page: Page.Review) {
-    var details by rememberSaveable { mutableStateOf(false) }
     val lesson = page.lesson
     val language = Dikhao.language
     PageFrame(actions = {
         Main(t("सही है, पाठ रखें", "Looks right, keep it")) { Dikhao.save(lesson); Dikhao.page = Page.Ready(lesson) }
         if (page.sent != null) Second(t("फिर से दिखाएँ", "Show it again")) { Dikhao.teach(lesson.app) } else Second(t("नहीं चाहिए", "No thanks")) { Dikhao.cancel() }
     }) {
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            AppIcon(lesson.app, 36.dp)
-            Column(Modifier.weight(1f)) {
-                Text(if (page.sent != null) t("AI का बनाया पाठ जाँचें", "Review AI lesson") else t("भेजा हुआ पाठ जाँचें", "Review shared lesson"),
-                    style = MaterialTheme.typography.titleMedium, color = Teal)
-                Text("${lesson.appName}  ·  ${stepsLabel(lesson)}", style = MaterialTheme.typography.bodyMedium, color = Quiet)
-            }
-        }
+        if (page.sent != null) UnsavedBar(lesson.appName, lesson.app) else TopBar(lesson.appName, lesson.app)
+        Text(if (page.sent != null) t("AI का बनाया पाठ जाँचें", "Review AI lesson") else t("भेजा हुआ पाठ जाँचें", "Review shared lesson"),
+            style = MaterialTheme.typography.titleMedium, color = Teal)
         Big(lesson.goal.inLanguage(language))
+        Text(stepsLabel(lesson), style = MaterialTheme.typography.bodyMedium, color = Quiet)
         OnlyFor(lesson)
         VoicePreview(language, lesson.steps.joinToString("  ") { it.say.inLanguage(language) }, t("कदम सुनिए", "Listen to the steps"))
         LessonSteps(lesson, page)
@@ -572,10 +639,7 @@ private fun Review(page: Page.Review) {
         if (page.sent == null) Panel {
             Body(t("इसे तभी रखें जब भेजने वाले को आप जानते हों।", "Keep it only if you know who sent it."))
             Text(t("इस फ़ोन के बटन अलग हो सकते हैं। पहली बार में AI उन्हें पहचानेगा, इसलिए इंटरनेट चालू रखिए।", "This phone's buttons may be different. The AI will recognise them the first time, so keep the internet on."), style = MaterialTheme.typography.bodyMedium)
-        } else {
-            TextButton({ details = !details }) { Text(t("AI को क्या भेजा गया?", "What was sent to the AI?"), style = MaterialTheme.typography.bodyLarge) }
-            if (details) Text(page.sent, style = MaterialTheme.typography.bodyMedium, color = Quiet)
-        }
+        } else Fold(t("AI को क्या भेजा गया?", "What was sent to the AI?"), page.sent)
     }
 }
 
@@ -584,7 +648,9 @@ private fun Problem(page: Page.Problem) = PageFrame(actions = {
     if (page.app != null) Main(t("फिर से दिखाएँ", "Show it again")) { Dikhao.teach(page.app) } else Main(t("फिर कोशिश करें", "Try again")) { Dikhao.askAgain() }
     Second(if (page.app == null) t("रिकॉर्डिंग मिटाएँ", "Discard recording") else t("अभी नहीं", "Not now")) { Dikhao.cancel() }
 }) {
-    Box(Modifier.size(48.dp).background(Mint, CircleShape), contentAlignment = Alignment.Center) { Glyph(Symbol.Info, Teal) }
+    // Without an app to show again, the recording is still held and would be lost.
+    if (page.app == null) UnsavedBar("") else TopBar()
+    Spacer(Modifier.size(12.dp)); Mark(72.dp, draws = true)
     Big(if (page.app != null) t("फिर से दिखाइए", "Show the task again") else t("पाठ नहीं बन पाया", "Couldn’t create the lesson"))
     Body(page.text)
     if (page.app == null) {
@@ -602,7 +668,8 @@ private fun AskHelp(page: Page.AskHelp) = PageFrame(actions = {
     Main(t("हाँ, AI मदद करे", "Yes, let the AI help")) { Dikhao.practise(Dikhao.allowHelp(page.lesson, true), page.alone) }
     Second(t("नहीं, बिना इंटरनेट के", "No, stay offline")) { Dikhao.practise(Dikhao.allowHelp(page.lesson, false), page.alone) }
 }) {
-    Spacer(Modifier.size(24.dp)); Mark(72.dp, draws = true)
+    TopBar(page.lesson.appName, page.lesson.app)
+    Spacer(Modifier.size(12.dp)); Mark(72.dp, draws = true)
     Big(t("अटकने पर AI मदद करे?", "Should the AI help when stuck?"))
     Body(t("कुछ और खुल जाए, तो AI वापस आने का रास्ता बता सकता है। इसके लिए उस समय ${page.lesson.appName} की स्क्रीन पर दिख रहे बटनों के नाम और कुछ शब्द Google Gemini को जाएँगे।",
         "If something unexpected opens, the AI can find the way back. For that, button names and a few words showing in ${page.lesson.appName} at that moment go to Google Gemini."))
@@ -612,28 +679,22 @@ private fun AskHelp(page: Page.AskHelp) = PageFrame(actions = {
 @Composable
 private fun Ready(lesson: Lesson) {
     val sample = lesson.id == ClockTimer.SAMPLE
-    var asking by rememberSaveable(lesson.id) { mutableStateOf(false) }
+    var deleting by rememberSaveable(lesson.id) { mutableStateOf(false) }
+    if (deleting) DeleteLesson(lesson) { deleting = false }
     val context = LocalContext.current
     PageFrame(actions = {
         Main(t("साथ में करें", "Do it together")) { Dikhao.practise(lesson, alone = false) }
         Second(t("खुद करके देखें", "Try it alone")) { Dikhao.practise(lesson, alone = true) }
     }) {
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            RoundAction(Symbol.Back, t("वापस", "Back")) { Dikhao.cancel() }
-            Spacer(Modifier.width(8.dp))
-            AppIcon(lesson.app, 30.dp)
-            Spacer(Modifier.width(8.dp))
-            Text(lesson.appName, Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
-            TextButton({ Dikhao.choose(t("en", "hi")) }) { Body(t("English", "हिन्दी"), Teal) }
-        }
+        TopBar(lesson.appName, lesson.app) { OtherLanguage(t("English", "हिन्दी")) { Dikhao.choose(t("en", "hi")) } }
         if (sample) Text(t("नमूना पाठ  •  ऑफ़लाइन", "Sample lesson  •  Offline"), style = MaterialTheme.typography.titleMedium, color = Teal)
         Big(lesson.goal.inLanguage(Dikhao.language))
         Text(stepsLabel(lesson), style = MaterialTheme.typography.bodyMedium, color = Quiet)
         LessonSteps(lesson)
         VoicePreview(Dikhao.language, lesson.steps.joinToString("  ") { it.say.inLanguage(Dikhao.language) },
             t("कदम सुनिए", "Listen to the steps"))
-        Text(t("गोले के अंदर दबाएँ। Ⅱ से रोकें, ✕ से बाहर आएँ। बटन खिसका भी सकते हैं।",
-            "Tap inside the circle. Drag the controls to move them, tap Ⅱ to pause or × to exit."),
+        Text(t("गोले के अंदर दबाएँ। रोकने और बंद करने के बटन स्क्रीन पर रहेंगे। उन्हें खिसका भी सकते हैं।",
+            "Tap inside the circle. Buttons to pause and stop stay on the screen, and you can drag them."),
             style = MaterialTheme.typography.bodyMedium, color = Quiet)
         if (sample) Body(t("इस अभ्यास से घड़ी में असली टाइमर चलेगा। अभ्यास के बाद उसे बंद कर दीजिए।", "This starts a real timer in Clock. Stop it after practice."), Quiet)
         OnlyFor(lesson)
@@ -642,8 +703,8 @@ private fun Ready(lesson: Lesson) {
                 OnOffChoice(t("ज़रूरत पर AI की मदद", "AI help when stuck"), lesson.aiHelp == true,
                     t("चालू करने पर पाठ और स्क्रीन के कुछ शब्द Gemini को भेजे जाएँगे। बंद रखने पर फ़ोन ही रास्ता दिखाएगा।", "Sends lesson cues and screen labels to Gemini. Leave off for offline guidance.")) { Dikhao.page = Page.Ready(Dikhao.allowHelp(lesson, it)) }
                 Between()
-                if (lesson.person == null) { Choice(t("दूसरे फ़ोन पर भेजें", "Send to another phone")) { Dikhao.send(lesson, context) }; Between() }
-                Choice(if (asking) t("पक्का हटाएँ? फिर से दबाइए", "Press again to delete") else t("यह पाठ हटाएँ", "Delete this lesson"), Quiet) { if (asking) Dikhao.delete(lesson) else asking = true }
+                if (lesson.person == null) { Choice(t("दूसरे फ़ोन पर भेजें", "Send to another phone"), icon = Symbol.Send) { Dikhao.send(lesson, context) }; Between() }
+                Choice(t("यह पाठ हटाएँ", "Delete this lesson"), Alert, Symbol.Delete) { deleting = true }
             }
             if (lesson.borrowed && lesson.aiHelp != true) Body(t("दूसरे फ़ोन के बटन पहचानने के लिए AI की मदद चालू कर सकते हैं।", "Turn on AI help to match different buttons on this phone."), Quiet)
         }
@@ -655,14 +716,17 @@ private fun Result(page: Page.Result) {
     val solo = page.alone && page.hints == 0
     Box(Modifier.fillMaxSize()) {
     PageFrame(actions = {
-        Main(if (solo) t("हो गया", "Done") else t("अब खुद करके देखें", "Now try it alone")) { if (solo) Dikhao.page = Page.Home else Dikhao.practise(page.lesson, alone = true) }
+        Main(if (solo) t("हो गया", "Done") else if (page.alone) t("फिर से खुद करके देखें", "Try it alone again") else t("अब खुद करके देखें", "Now try it alone")) { if (solo) Dikhao.page = Page.Home else Dikhao.practise(page.lesson, alone = true) }
         if (!solo) Second(t("आज के लिए बस", "That's enough for today")) { Dikhao.page = Page.Home }
     }) {
         val language = Dikhao.language
         val lesson = page.lesson
-        Spacer(Modifier.size(12.dp)); Mark(84.dp, cheers = true)
-        Big(if (solo) t("आपने खुद कर लिया!", "You did it yourself!") else t("काम पूरा हो गया!", "You finished it!"))
-        Body(lesson.goal.inLanguage(language), Quiet)
+        Column(Modifier.fillMaxWidth(), Arrangement.spacedBy(8.dp), Alignment.CenterHorizontally) {
+            MarkDone(92.dp)
+            Big(if (solo) t("आपने खुद कर लिया!", "You did it yourself!") else t("काम पूरा हो गया!", "You finished it!"), TextAlign.Center)
+            Text(lesson.goal.inLanguage(language), style = MaterialTheme.typography.bodyLarge, color = Quiet, textAlign = TextAlign.Center)
+            if (lesson.id == ClockTimer.SAMPLE) Text(t("नमूना पाठ  •  ऑफ़लाइन", "Sample lesson  •  Offline"), style = MaterialTheme.typography.bodyMedium, color = Teal)
+        }
         val before = lesson.guidedTurns
         if (page.alone && before != null) Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             Score(t("साथ में", "Together"), before, false, Modifier.weight(1f))
@@ -670,14 +734,22 @@ private fun Result(page: Page.Result) {
         } else if (page.wrongTurns > 0) Panel {
             Body(t(if (page.wrongTurns == 1) "एक बार रास्ता बदला और आप लौट आए।" else "${page.wrongTurns} बार रास्ता बदला, हर बार आप लौट आए।", if (page.wrongTurns == 1) "You took one wrong turn and found your way back." else "You took ${page.wrongTurns} wrong turns and found your way back each time."))
         }
-        if (page.alone) Body(if (page.hints == 0) t("बिना किसी संकेत के काम पूरा किया।", "You finished without any hints.") else t("इस बार ${page.hints} बार मदद ली।", if (page.hints == 1) "You used one hint." else "You used ${page.hints} hints."))
-        var shown by rememberSaveable { mutableStateOf(0) }
-        LaunchedEffect(Unit) { while (shown < lesson.steps.size) { delay(220); shown++ } }
-        lesson.steps.forEachIndexed { i, step ->
-            val seen by animateFloatAsState(if (i < shown) 1f else 0f, tween(260), label = "done")
-            Row(Modifier.alpha(seen), verticalAlignment = Alignment.CenterVertically) {
-                Text("✓", Modifier.width(34.dp), style = MaterialTheme.typography.titleLarge, color = Teal)
-                Body(step.say.inLanguage(language))
+        if (page.alone) Text(if (page.hints == 0) t("बिना किसी संकेत के काम पूरा किया।", "You finished without any hints.") else t("इस बार ${page.hints} बार मदद ली।", if (page.hints == 1) "You used one hint." else "You used ${page.hints} hints."),
+            Modifier.fillMaxWidth(), textAlign = TextAlign.Center, style = MaterialTheme.typography.titleMedium, color = Teal)
+        val shown = oneByOne(lesson.steps.size, 220, 500)
+        Choices {
+            lesson.steps.forEachIndexed { i, step ->
+                if (i > 0) Between()
+                // The words can be read from the start. Only the ticks land one by one.
+                val ticked by animateFloatAsState(if (i < shown) 1f else 0f, tween(220), label = "done")
+                Row(Modifier.padding(horizontal = 14.dp, vertical = 11.dp), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
+                    Box(Modifier.size(28.dp).background(Mint, CircleShape), contentAlignment = Alignment.Center) {
+                        Box(Modifier.graphicsLayer { scaleX = ticked; scaleY = ticked; alpha = ticked }.size(28.dp).background(Teal, CircleShape), contentAlignment = Alignment.Center) {
+                            Glyph(Symbol.Check, OnTeal, 17.dp)
+                        }
+                    }
+                    Text(step.say.inLanguage(language), Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge)
+                }
             }
         }
     }
@@ -688,9 +760,11 @@ private fun Result(page: Page.Result) {
 @Composable
 private fun Score(title: String, turns: Int, now: Boolean, modifier: Modifier, from: Int = turns) {
     // Counts from last time to this time, so that the change is seen and not only read.
-    var shown by rememberSaveable { mutableStateOf(from) }
-    LaunchedEffect(Unit) { delay(700); while (shown != turns) { shown += if (shown > turns) -1 else 1; delay(260) } }
-    Column(modifier.clip(RoundedCornerShape(17.dp)).background(if (now) Teal else Mint).padding(16.dp)) {
+    var over by rememberSaveable { mutableStateOf(false) }
+    val count = remember { Animatable((if (over) turns else from).toFloat()) }
+    LaunchedEffect(Unit) { count.animateTo(turns.toFloat(), tween(260 * abs(turns - from), 700, LinearEasing)); over = true }
+    val shown by remember { derivedStateOf { count.value.roundToInt() } }
+    Column(modifier.clip(Sheet).background(if (now) Teal else Mint).padding(16.dp)) {
         val ink = if (now) OnTeal else Ink
         Text(title, style = MaterialTheme.typography.bodyMedium, color = ink)
         AnimatedContent(shown, label = "turns", transitionSpec = { (slideInVertically { it / 2 } + fadeIn(tween(160))) togetherWith (slideOutVertically { -it / 2 } + fadeOut(tween(120))) }) {

@@ -58,8 +58,8 @@ internal fun Welcome() {
                 Mark(32.dp)
                 Spacer(Modifier.width(8.dp))
                 Text(say("दिखाओ", "Dikhao"), Modifier.weight(1f), style = MaterialTheme.typography.titleLarge)
-                TextButton({ language = say("en", "hi") }) { Text(say("English", "हिन्दी")) }
-                TextButton(::finish) { Text(say("छोड़ें", "Skip"), color = Quiet) }
+                OtherLanguage(say("English", "हिन्दी")) { language = say("en", "hi") }
+                TextButton(::finish, Modifier.heightIn(min = 48.dp)) { Text(say("छोड़ें", "Skip"), color = Quiet, style = MaterialTheme.typography.titleMedium) }
             }
             HorizontalPager(pager, Modifier.weight(1f).fillMaxWidth()) { i ->
                 Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 6.dp, vertical = 8.dp),
