@@ -222,6 +222,15 @@ function render() {
   $('details').replaceChildren()
   text('note', '')
   text('scope', t('This browser exercise uses a practice clock. The Android app guides you over real apps.', 'यहाँ अभ्यास की घड़ी है। Android पर दिखाओ असली ऐप में रास्ता दिखाता है।', 'हा सरावासाठी बनवलेला टाइमर आहे. Android वर दिखाओ खऱ्या ॲपमध्ये मदत करते.'))
+  $('watch').hidden = mode !== 'home'
+  text('watch', t('Watch the Android demo', 'Android पर डेमो देखें', 'Android वर डेमो पाहा'))
+  text('film-title', t('Dikhao on Google Clock', 'Google Clock में दिखाओ', 'Google Clock मध्ये दिखाओ'))
+  text('close', t('Close', 'बंद करें', 'बंद करा'))
+  text('film-info', t(
+    'Silent recording from a Pixel 7 emulator. Gemini leaves out a Stopwatch detour. The learner follows Hindi guidance, fixes a wrong digit and sets the four-minute timer again without hints.',
+    'Pixel 7 एम्युलेटर का बिना आवाज़ वाला वीडियो। Gemini ने Stopwatch का कदम हटा दिया। सीखने वाले ने हिन्दी में मदद लेकर गलत अंक सुधारा और फिर बिना मदद के चार मिनट का टाइमर लगाया।',
+    'Pixel 7 एम्युलेटरवरील मूक व्हिडिओ. Gemini ने Stopwatch ची कृती वगळली. शिकणाऱ्याने हिंदीतील मार्गदर्शनाने चुकीचा अंक दुरुस्त केला आणि पुन्हा मदतीशिवाय चार मिनिटांचा टाइमर लावला.'))
+  text('film-link', t('Open the video directly', 'वीडियो अलग से खोलें', 'व्हिडिओ स्वतंत्रपणे उघडा'))
   const teach = () => change('teach')
   const sampleRun = () => practise(sample)
   const playback = () => {
@@ -334,6 +343,12 @@ function render() {
   }
   clock()
 }
+const film = $('demo').querySelector('video')
+$('watch').onclick = () => {
+  $('demo').showModal()
+  film.play().catch(() => { /* Native controls and a direct link remain available. */ })
+}
+$('demo').onclose = () => film.pause()
 document.querySelectorAll('[data-lang]').forEach(b => {
   b.onclick = () => {
     cancel()

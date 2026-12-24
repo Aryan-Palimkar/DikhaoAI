@@ -26,6 +26,7 @@
       <div id="details"></div>
       <div id="actions"></div>
       <p id="note" class="small" role="status"></p>
+      <button id="watch" aria-haspopup="dialog" aria-controls="demo" class="link"></button>
     </section>
     <section id="playground" aria-label="Practice Clock">
       <div class="guide" role="status" aria-live="polite" aria-atomic="true">
@@ -38,6 +39,15 @@
       <button class="link" id="reset"></button>
     </section>
   </main>
+  <dialog id="demo" aria-labelledby="film-title" aria-describedby="film-info">
+    <div class="film-heading">
+      <h2 id="film-title"></h2>
+      <form method="dialog"><button autofocus id="close" class="secondary"></button></form>
+    </div>
+    <video controls playsinline preload="none" width="1280" height="720" src="/dikhao.mp4" aria-labelledby="film-title"></video>
+    <p id="film-info"></p>
+    <a href="/dikhao.mp4" id="film-link"></a>
+  </dialog>
   <footer>
     <p id="scope"></p>
     <a href="https://github.com/Aryan-Palimkar/DikhaoAI">GitHub ↗</a>

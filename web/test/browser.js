@@ -54,6 +54,18 @@ try {
     await page.route('**/api/health', route => route.fulfill({ json: { ok: true, configured: false } }))
   }
   await open()
+  const film = page.locator('#demo video')
+  await page.locator('#watch').click()
+  await page.waitForFunction(() => {
+    const v = document.querySelector('#demo video')
+    return v.currentTime > 0 && v.videoWidth === 1280 && v.videoHeight === 720 && v.duration < 120
+  }, null, { timeout: 20000 })
+  await page.keyboard.press('Escape')
+  await page.locator('#demo').waitFor({ state: 'hidden' })
+  await page.waitForFunction(() => document.querySelector('#demo video').paused)
+  assert.equal(await film.isVisible(), false)
+  assert.equal(await page.locator('#watch').evaluate(b => b === document.activeElement), true)
+  console.log('Android demo playback, pause and focus return passed')
   await act()
   await phase('review')
   assert.match(await page.locator('#phase').innerText(), /Recorded/)
@@ -64,6 +76,9 @@ try {
   for (const code of ['hi','mr','en']) {
     await page.setViewportSize({ width: 360, height: 752 })
     await lang(code)
+    await page.locator('#watch').click()
+    assert.equal(await page.locator('#demo').evaluate(d => d.scrollWidth <= d.clientWidth), true)
+    await page.locator('#close').click()
     await act(1)
     await enter('3')
     await phase('local')

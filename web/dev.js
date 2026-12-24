@@ -8,7 +8,7 @@ import { fileURLToPath } from 'node:url'
 const root = fileURLToPath(new URL('.', import.meta.url))
 if (existsSync(join(root, '.env.local'))) process.loadEnvFile(join(root, '.env.local'))
 const jobs = { '/api/health': (await import('./api/health.js')).default, '/api/lesson': (await import('./api/lesson.js')).default, '/api/rescue': (await import('./api/rescue.js')).default }
-const types = { '.html': 'text/html', '.css': 'text/css', '.js': 'text/javascript', '.svg': 'image/svg+xml', '.png': 'image/png', '.woff2': 'font/woff2' }
+const types = { '.html': 'text/html', '.css': 'text/css', '.js': 'text/javascript', '.svg': 'image/svg+xml', '.png': 'image/png', '.mp4': 'video/mp4', '.woff2': 'font/woff2' }
 
 createServer(async (req, res) => {
   res.status = (code) => ((res.statusCode = code), res)
