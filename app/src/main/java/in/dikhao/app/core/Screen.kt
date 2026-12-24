@@ -46,7 +46,14 @@ data class Screen(
 
     val sendButtons: List<Control> get() = controls.filter(::sends) + halfHiddenSend
     /** A send button with only a picture is known by what the app's makers called it. */
-    fun sends(c: Control) = c.role != Role.ITEM && (SEND.containsMatchIn(c.label) || c.label == Target.NO_NAME && "send" in c.id.lowercase().split('_'))
+    fun sends(c: Control): Boolean {
+        if (c.role == Role.FIELD) return false
+        if (c.role != Role.ITEM && SEND.containsMatchIn(c.label)) return true
+        // Nested composer icons can look like list items and have only a drawable or a localised label.
+        return (c.role != Role.ITEM || c.symbol) && SEND_ID.containsMatchIn(c.id)
+    }
+
+    val requiresRecipientOnScreen get() = app in SOCIAL_APPS
 
     /**
      * Whether something sent from here goes to [name] and to nobody else. True or false when the screen says so, null when it does not.
@@ -58,7 +65,13 @@ data class Screen(
         val send = sendButtons.map { (it.top + it.bottom) / 2 }
         val near = words.filter { w -> w.bottom <= height * 0.2 || send.any { kotlin.math.abs(it - (w.top + w.bottom) / 2) <= height * 0.08 } }
         if (near.any { w -> !same(w.text, name) && holds(w.text, name) && MORE.containsMatchIn(w.text) }) return false
+        if (requiresRecipientOnScreen && send.isNotEmpty()) {
+            // Separate recipient chips are separate nodes, even for “Name” and “+1”.
+            val chips = near.filter { w -> send.any { kotlin.math.abs(it - (w.top + w.bottom) / 2) <= height * 0.08 } }
+            if (chips.any { same(it.text, name) } && chips.any { !same(it.text, name) }) return false
+        }
         if (near.any { same(it.text, name) }) return true
+        if (requiresRecipientOnScreen) return null
         if (controls.size in 1..4) texts.firstOrNull { holds(it, name) && '?' in it }?.let { return !MORE.containsMatchIn(it) }
         return null
     }
@@ -74,6 +87,8 @@ data class Screen(
     private fun steady(text: String) = text.replace(NUMBERS, "#")
     private companion object {
         val NUMBERS = Regex("\\d+")
+        val SOCIAL_APPS = setOf("com.whatsapp", "com.whatsapp.w4b", "com.instagram.android", "com.instagram.lite")
+        val SEND_ID = Regex("(^|[_-]|(?<=[a-z])(?=S))[sS]end($|[_-]|[A-Z])")
         val SEND = Regex("\\bsend\\b|भेज|पाठव", RegexOption.IGNORE_CASE)
         val MORE = Regex(",|&|\\+|\\band\\b|\\bothers?\\b|और|अन्य", RegexOption.IGNORE_CASE)
     }

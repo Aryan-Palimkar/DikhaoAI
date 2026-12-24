@@ -540,6 +540,27 @@ class OnePersonTest {
         assertTrue(g.covered(two.copy(controls = listOf(row("Sunita", on = true), row("Ramesh"), send))).isEmpty())
     }
 
+    @Test fun socialAppsNeedCurrentRecipientEvidenceEvenAfterTheCorrectChat() {
+        for (app in listOf("com.whatsapp", "com.whatsapp.w4b", "com.instagram.android")) {
+            val g = Guide(taught().copy(app = app), "en")
+            toPreview(g)
+            for (chips in listOf(emptyList(), listOf("Asha"), listOf("Sunita", "Asha"), listOf("Sunita", "+1"))) {
+                val screen = preview(*chips.toTypedArray()).copy(app = app)
+                assertEquals("$app $chips", listOf(send), g.covered(screen))
+            }
+            assertTrue(g.covered(preview("Sunita").copy(app = app)).isEmpty())
+        }
+    }
+
+    @Test fun sendIconsStayCoveredWhenTheLabelIsMissingOrLocalised() {
+        val g = Guide(taught(), "en")
+        for (id in listOf("send", "sendButton", "media_send_button", "row_thread_composer_button_send")) {
+            val icon = Control("→", id, Role.ITEM, symbol = true)
+            assertEquals(listOf(icon), g.covered(chat("Asha", icon)))
+        }
+        assertTrue(g.covered(chat("Asha", row("Send"), Control("Sender", "sender_name"))).isEmpty())
+    }
+
     @Test fun aMessageThatMentionsTheNameProvesNothing() {
         val g = Guide(taught(), "en"); val c = chats("Asha", "Sunita"); g.at(c); g.press("Asha", c)
         val wrong = chat("Asha", row("Sunita"), send).copy(texts = listOf("Sunita", "Is Sunita home?"))

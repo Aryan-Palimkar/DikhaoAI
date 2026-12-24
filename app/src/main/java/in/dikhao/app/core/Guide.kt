@@ -181,7 +181,7 @@ class Guide(
     /** Send buttons to cover, because this may not go to the right person, or not only to them. */
     fun covered(screen: Screen): List<Control> {
         val name = lesson.person ?: return emptyList()
-        val sure = screen.isOnlyFor(name) ?: (rightPerson && !tapsOff)
+        val sure = screen.isOnlyFor(name) ?: (!screen.requiresRecipientOnScreen && rightPerson && !tapsOff)
         return if (sure) emptyList() else screen.sendButtons
     }
 
