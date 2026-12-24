@@ -1,0 +1,4 @@
+<resources>
+    <string name="app_name">Dikhao</string>
+    <string name="service_description">Dikhao घड़ी ऐप में सही बटन पर गोला बनाता है और हिंदी में बताता है। यह सिर्फ़ अभ्यास के समय घड़ी ऐप की स्क्रीन पढ़ता है, और आपकी जगह कभी बटन नहीं दबाता।\n\nDikhao reads the Clock app only while a lesson is running. It never taps for you.</string>
+</resources>
