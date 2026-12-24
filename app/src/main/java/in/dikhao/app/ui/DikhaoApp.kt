@@ -5,8 +5,7 @@ import android.content.Intent
 import android.graphics.drawable.ColorDrawable
 import android.provider.Settings
 import androidx.activity.compose.BackHandler
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.animateColorAsState
@@ -106,7 +105,6 @@ import `in`.dikhao.app.core.makersName
 import `in`.dikhao.app.core.Target
 import `in`.dikhao.app.core.Screen
 import `in`.dikhao.app.core.Control
-import `in`.dikhao.app.core.Private
 import `in`.dikhao.app.core.inLanguage
 
 @Composable
@@ -137,6 +135,11 @@ private fun depth(page: Page) = when (page) {
 
 @Composable
 private fun Pages() {
+    val savedPages = rememberSaveableStateHolder()
+    val newest = Dikhao.lessons.firstOrNull()?.id
+    LaunchedEffect(newest) {
+        if (Dikhao.page != Page.Home) savedPages.removeState("home")
+    }
     BackHandler(Dikhao.page != Page.Home && Dikhao.page != Page.Welcome && (Dikhao.page != Page.Language || Dikhao.afterLanguage == Page.Home)) { Dikhao.cancel() }
     Surface(Modifier.fillMaxSize(), color = Cream) {
         AnimatedContent(Dikhao.page, contentKey = { it::class }, label = "page", transitionSpec = {
@@ -147,7 +150,7 @@ private fun Pages() {
             when (page) {
                 Page.Welcome -> Welcome()
                 Page.Language -> Language()
-                Page.Home -> Home()
+                Page.Home -> savedPages.SaveableStateProvider("home") { Home() }
                 is Page.Access -> Access()
                 Page.ChooseApp -> ChooseApp()
                 is Page.WhatWasIt -> WhatWasIt(page)
@@ -364,72 +367,6 @@ private fun openAccess(context: android.content.Context) {
 }
 
 @Composable
-private fun Home() {
-    val context = LocalContext.current
-    val clock = remember { context.packageManager.getLaunchIntentForPackage(ClockTimer.APP) != null }
-    val empty = Dikhao.lessons.isEmpty()
-    val teach = { Dikhao.page = if (Dikhao.connected) Page.ChooseApp else Page.Access(Page.ChooseApp) }
-    val open = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { if (it != null) Dikhao.open(it) }
-    PageFrame(actions = {
-        if (empty && !clock) Main(t("काम दिखाएँ", "Show a task"), teach)
-        else Second(t("नया काम दिखाएँ", "Show a new task"), teach)
-    }) {
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            Mark(40.dp)
-            Spacer(Modifier.width(10.dp))
-            Text(t("दिखाओ", "Dikhao"), Modifier.weight(1f), style = MaterialTheme.typography.titleLarge)
-            TextButton({ Dikhao.page = Page.Language }) { Body(t("भाषा और आवाज़", "Language & voice"), Teal) }
-        }
-        if (empty) {
-            Big(t("एक बार देखिए।\nफिर खुद कीजिए।", "Watch once.\nTry it yourself."))
-            Body(t("घर के किसी सदस्य से एक काम दिखाने को कहिए। फिर गोला देखकर अपने फ़ोन पर अभ्यास कीजिए।", "Ask someone to show you a task. Then follow the circle and practise on your own phone."), Quiet)
-        } else {
-            Big(t("आज क्या करें?", "What shall we do today?"))
-            Dikhao.lessons.forEachIndexed { index, lesson -> LessonCard(lesson, index == 0) }
-        }
-        if (clock) {
-            val sample = remember { ClockTimer.sample() }
-            if (empty) Surface(shape = RoundedCornerShape(28.dp), color = Deep, modifier = Modifier.fillMaxWidth()) {
-                Column(Modifier.padding(22.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-                        AppIcon(ClockTimer.APP, 52.dp)
-                        Text(t("नमूना पाठ  •  ऑफ़लाइन", "Sample lesson  •  Offline"), style = MaterialTheme.typography.bodyMedium, color = Color(0xFFE1EFEB))
-                    }
-                    Text(sample.goal.inLanguage(Dikhao.language), style = MaterialTheme.typography.headlineMedium, color = Color.White)
-                    Button({ Dikhao.page = Page.Ready(sample) }, Modifier.fillMaxWidth().heightIn(min = 52.dp),
-                        shape = RoundedCornerShape(17.dp), colors = ButtonDefaults.buttonColors(containerColor = Marigold, contentColor = Color(0xFF172B2A))) {
-                        Text(t("पाठ आज़माएँ", "Try a lesson"), textAlign = TextAlign.Center)
-                    }
-                }
-            }
-        }
-        Choices {
-            if (clock && !empty) { Choice(t("टाइमर का नमूना पाठ", "Try the timer sample")) { Dikhao.page = Page.Ready(ClockTimer.sample()) }; Between() }
-            Choice(t("भेजा हुआ पाठ खोलें", "Open a shared lesson")) { open.launch(arrayOf("application/json", "application/octet-stream", "text/*")) }
-            if (Dikhao.connected) { Between(); Choice(t("स्क्रीन की अनुमति बदलें", "Manage screen access"), Quiet) { context.startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)) } }
-        }
-    }
-}
-
-@Composable
-private fun LessonCard(lesson: Lesson, first: Boolean) {
-    val touch = remember { MutableInteractionSource() }
-    Surface(onClick = { Dikhao.page = Page.Ready(lesson) }, shape = RoundedCornerShape(22.dp), interactionSource = touch,
-        color = if (first) Mint else Card, border = BorderStroke(1.dp, if (first) Teal else Line), modifier = Modifier.fillMaxWidth().gives(touch)) {
-        Row(Modifier.padding(18.dp), verticalAlignment = Alignment.CenterVertically) {
-            AppIcon(lesson.app)
-            Spacer(Modifier.width(16.dp))
-            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                Text(lesson.appName, style = MaterialTheme.typography.bodyMedium, color = Quiet)
-                Text(lesson.goal.inLanguage(Dikhao.language), style = MaterialTheme.typography.titleLarge)
-                if (lesson.timesAlone > 0) Text(t("✓ खुद कर चुके हैं", "✓ Done alone"), style = MaterialTheme.typography.bodyMedium, color = Teal)
-                if (first) Body(t("अभ्यास करें →", "Continue learning →"), Teal)
-            }
-        }
-    }
-}
-
-@Composable
 private fun Message(page: Page.Message) = PageFrame(actions = { Main(t("ठीक है", "OK")) { Dikhao.cancel() } }) {
     Spacer(Modifier.size(24.dp)); Mark(72.dp, draws = true); Big(page.title); Body(page.text)
 }
@@ -459,30 +396,6 @@ private fun Numbered(n: Int, text: String, note: String? = null) = Row(verticalA
 
 @Composable
 internal fun Panel(content: @Composable ColumnScope.() -> Unit) = Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(17.dp)).background(Mint).padding(18.dp), Arrangement.spacedBy(8.dp), content = content)
-
-@Composable
-private fun ChooseApp() {
-    val context = LocalContext.current
-    val apps = remember {
-        val pm = context.packageManager
-        val first = listOf("whatsapp", "contacts", "deskclock", "clock", "settings", "camera", "dialer", "messaging", "photos")
-        pm.queryIntentActivities(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER), 0)
-            .map { it.activityInfo.packageName to it.loadLabel(pm).toString() }.distinctBy { it.first }
-            .filter { it.first != context.packageName && !Private.isBlocked(it.first) }
-            .sortedWith(compareBy({ a -> first.indexOfFirst { it in a.first }.let { if (it < 0) 99 else it } }, { it.second.lowercase() }))
-    }
-    PageFrame {
-        Big(t("किस ऐप में दिखाएँगे?", "Which app will you use?"))
-        Panel {
-            Body(t("ऐप चुनिए। ✓ दिखने पर काम शुरू करें। पूरा होने पर ✓ दबाइए।", "Choose an app. When ✓ appears, show the task. Press ✓ when done."))
-            Text(t("अभ्यास में काल्पनिक जानकारी इस्तेमाल करें। भेजने से पहले आप जाँच सकेंगे।", "Use made-up details. You can check the recording before sending."), style = MaterialTheme.typography.bodyMedium, color = Quiet)
-        }
-        for ((app, name) in apps) Row(
-            Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).clickable { Dikhao.teach(app) }.padding(8.dp), verticalAlignment = Alignment.CenterVertically,
-        ) { AppIcon(app, 52.dp); Spacer(Modifier.width(16.dp)); Text(name, style = MaterialTheme.typography.titleLarge) }
-        Text(t("बैंक और पैसे वाले ऐप यहाँ नहीं दिखते।", "Banking and payment apps are left out."), style = MaterialTheme.typography.bodyMedium, color = Quiet)
-    }
-}
 
 /** One press the app kept to itself. The most likely button comes first, so that usually one tap is enough. */
 @Composable

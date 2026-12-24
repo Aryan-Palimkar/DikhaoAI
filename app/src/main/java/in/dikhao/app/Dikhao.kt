@@ -52,6 +52,14 @@ object Dikhao {
     var language by mutableStateOf("hi"); private set
     var connected by mutableStateOf(false)
     val lessons = mutableStateListOf<Lesson>()
+    var unreadable by mutableStateOf(0); private set
+    var stars by mutableStateOf(emptySet<String>()); private set
+
+    fun star(id: String, enabled: Boolean) {
+        stars = if (enabled) stars + id else stars - id
+        context.getSharedPreferences("dikhao", 0).edit().putStringSet("stars", stars).apply()
+    }
+
     private lateinit var folder: File
     private lateinit var context: Context
     private data class Recording(val recorder: Recorder, val app: String, val request: JSONObject)
@@ -98,7 +106,12 @@ object Dikhao {
             language = if (context.resources.configuration.locales[0].language == "hi") "hi" else "en"
             page = Page.Welcome
         } else language = saved
-        lessons += folder.listFiles { f -> f.extension == "json" }.orEmpty().sortedByDescending { it.lastModified() }.mapNotNull { f -> runCatching { Lesson.fromJson(f.readText()) }.getOrNull() }
+        stars = context.getSharedPreferences("dikhao", 0).getStringSet("stars", null).orEmpty().toSet()
+        val files = folder.listFiles { f -> f.extension == "json" }.orEmpty()
+        lessons += files.sortedByDescending { it.lastModified() }.mapNotNull { file ->
+            runCatching { Lesson.fromJson(file.readText()) }.getOrNull()
+        }
+        unreadable = files.size - lessons.size
     }
 
     fun choose(newLanguage: String) {
@@ -252,7 +265,13 @@ object Dikhao {
         if (ways.isNotEmpty() && lessons.any { it.id == lesson.id }) File(folder, "${lesson.id}.ways").writeText(JSONObject(ways).toString())
     }
 
-    fun delete(lesson: Lesson) { File(folder, "${lesson.id}.json").delete(); File(folder, "${lesson.id}.ways").delete(); lessons.removeAll { it.id == lesson.id }; page = Page.Home }
+    fun delete(lesson: Lesson) {
+        File(folder, "${lesson.id}.json").delete()
+        File(folder, "${lesson.id}.ways").delete()
+        if (lesson.id in stars) star(lesson.id, false)
+        lessons.removeAll { it.id == lesson.id }
+        page = Page.Home
+    }
 
     fun finished(lesson: Lesson, alone: Boolean, hints: Int, wrongTurns: Int) {
         val now = when {
