@@ -49,6 +49,35 @@ class AnyAppTest {
         assertEquals(listOf("tap", "tapperson", "tap"), kinds(r).filter { it != "screen" })
     }
 
+    private fun bar(open: String) = listOf("Home", "Reels", "(direct tab)", "(search tab)", "Profile").mapIndexed { n, l -> Control(l, l, Role.BUTTON, n * 216, 2250, n * 216 + 216, 2390, on = l == open) }
+
+    /** The real recording from a phone, event by event: a press reported late, a page that slides over, and a small menu. */
+    @Test fun nothingIsLostFromARealInstagramRecording() {
+        val r = Recorder("i", "Any chat")
+        fun page(vararg l: String, title: String = "") = Screen("i", title, l.map { button(it) }, height = 2400)
+        val home = Screen("i", "", listOf(button("Create"), button("Notifications")) + bar(""), height = 2400)
+        val list = inbox("Asha").let { s -> s.copy(title = "", titleForAi = "", controls = s.controls.filter { it.role == Role.ITEM } + listOf(button("New Message"), button("Requests")) + bar("(direct tab)")) }
+        r.onScreen(home, 0); r.onScreen(list, 3000); r.onTap(Target.of(home.controls.first { it.label == "(direct tab)" }, home), 4200)
+        r.onScreen(chat("Asha"), 6000); r.onTap(Target("Open camera", "", Role.BUTTON), 8000)
+        r.onScreen(page("Effects", "(camera home)", "Flash", "Shutter", "Gallery", "Switch"), 9000)
+        r.onScreen(page("Effects", "Gallery", "Switch", "(gallery cancel)", "Camera settings", "Many"), 11000)
+        r.onScreen(page("(gallery cancel)", "Camera settings", "Many", "Take one"), 11300)
+        val ready = arrayOf("Text", "Stickers", "Draw", "(overflow)", "Back", "Send")
+        r.onScreen(page("View once", *ready), 14000); r.onScreen(page("View once", *ready, "Tip"), 15500)
+        val menu = Screen("i", "", listOf("View once", "View twice").map { Control(it, "context_menu_item", Role.ITEM, on = it == "View once") }, height = 2400)
+        r.onScreen(menu, 16200); r.onTap(Target.of(menu.controls[1], menu), 18000); r.onScreen(page("View twice", *ready), 18300)
+        r.onScreen(chat("Asha"), 21000)
+        assertEquals(listOf("tap", "tapperson", "tap", "missed", "missed", "missed", "tap", "missed"), kinds(r).filter { it != "screen" })
+        val tapped = r.request(listOf("en")).getJSONArray("events").objects().filter { it.getString("kind") == "tap" }.map { it.getString("label") }
+        assertEquals(listOf("(direct tab)", hidden, "Open camera", "View twice"), tapped)
+    }
+
+    @Test fun theBottomBarDoesNotMakeTwoPagesAlike() {
+        val a = Screen("i", "", listOf(button("Create"), button("Notifications")) + bar("Home"), height = 2400)
+        val b = Screen("i", "", listOf(button("New Message"), button("Requests")) + bar("(direct tab)"), height = 2400)
+        assertEquals(0.0, likeness(pageOf(a), b)!!, 0.0)
+    }
+
     @Test fun aChoiceBesideSendIsNotAPerson() {
         val r = Recorder("i", "Any chat")
         val menu = Screen("i", "", listOf("View once", "Keep in chat", "Look twice").mapIndexed { n, l -> Control(l, "menu", Role.ITEM, 0, 900 + n * 100, 500, 990 + n * 100, forAi = if (n == 2) hidden else l) } + button("Back"), height = 2400)

@@ -34,21 +34,32 @@ fun rowsIn(controls: List<Control>): Set<Control> {
     return rows
 }
 
+/** The bar along the bottom that leads to the main pages. It is the same on all of them, so it says nothing about which page this is. */
+fun barOf(screen: Screen): Set<Control> {
+    val low = screen.controls.filter { it.role != Role.ITEM && screen.height > 0 && it.top >= screen.height * 0.8 && it.right > it.left }
+    val wide = screen.controls.maxOfOrNull { it.right } ?: return emptySet()
+    for (c in low) {
+        val w = c.right - c.left
+        val beside = low.filter { abs(it.top - c.top) <= 12 && abs((it.right - it.left) - w) <= w * 0.15 + 4 }
+        if (beside.size in 3..7 && beside.sumOf { it.right - it.left } >= wide * 0.75) return beside.toSet()
+    }
+    return emptySet()
+}
+
 /** What makes a page that page: its heading, its open tab and its buttons. Names, messages and the other tabs are left out. */
-fun pageOf(screen: Screen): Set<String> {
+fun pageOf(screen: Screen, rows: Boolean = true): Set<String> {
     val out = LinkedHashSet<String>()
+    val bar = barOf(screen)
     screen.titleForAi.takeIf { it.isNotEmpty() && Vocabulary.HIDDEN !in it }?.let { out += "heading:$it" }
     for (c in screen.controls) when {
-        Vocabulary.HIDDEN in c.forAi || c.forAi == Target.NO_NAME || c.role == Role.KEY -> {}
-        c.role == Role.TAB -> if (c.on) out += "tab:${c.forAi}"
+        Vocabulary.HIDDEN in c.forAi || c.forAi == Target.NO_NAME || c.role == Role.KEY || !rows && c.role == Role.ITEM -> {}
+        c.role == Role.TAB || c in bar -> if (c.on) out += "tab:${c.forAi}"
         else -> out += c.forAi
     }
     return out
 }
 
 /** How much a screen is like a page seen before, from 0 to 1. Null when there is too little to tell. */
-fun likeness(page: Set<String>, screen: Screen): Double? {
-    val now = pageOf(screen)
-    if (page.size < 2 || now.size < 2) return null
-    return (page intersect now).size.toDouble() / minOf(page.size, now.size)
-}
+fun likeness(page: Set<String>, screen: Screen): Double? = likeness(page, pageOf(screen))
+
+fun likeness(a: Set<String>, b: Set<String>): Double? = if (a.size < 2 || b.size < 2) null else (a intersect b).size.toDouble() / minOf(a.size, b.size)

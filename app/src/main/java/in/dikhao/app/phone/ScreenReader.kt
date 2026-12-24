@@ -76,7 +76,9 @@ class ScreenReader(private val screenHeight: () -> Int) {
                 all.firstOrNull { it.left == r.left && it.top == r.top && it.right == r.right && it.bottom == r.bottom }
                     ?: all.singleOrNull { id.isNotEmpty() && it.id == id }
             }
-            if (c != null) return Target.of(c, before)
+            // While a menu slides open, one item can be where its neighbour was. What the press itself says is surer then.
+            val named = own?.replace(SPACES, " ")?.trim()?.let { o -> before?.controls?.singleOrNull { it.label.equals(o, true) } }
+            if (c != null) return Target.of(if (named != null && named.role == c.role && named.id == c.id) named else c, before)
         }
         val raw = own ?: node?.let(::label).orEmpty()
         val label = raw.replace(SPACES, " ").trim().take(60).ifEmpty { Target.NO_NAME }

@@ -23,6 +23,12 @@
 - `web/lib/ai.js`: the two prompts and the model calls.
 - `web/test/cases.js`: the demonstrations and screens the AI is scored on.
 
+## Recording rules
+
+- Phones miss presses, and report some late. A press is also known by the page that opens.
+- Compare with the page as it opened, not with the last frame.
+- No press may vanish: it is taught, left out with a reason, or put back.
+
 ## Guidance rules
 
 - Judge progress by the screen as well as the tap.
