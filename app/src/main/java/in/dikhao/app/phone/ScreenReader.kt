@@ -41,6 +41,7 @@ class ScreenReader(private val screenHeight: () -> Int) {
         val title = nodes.texts.filter { it.second.bottom < screenHeight() * 0.25 }.minByOrNull { it.second.top }?.first ?: ""
         val all = Screen(
             app, clean(title), nodes.controls.map { c ->
+                if (Private.privateKey(app, c.role)) return@map c.copy(forAi = Vocabulary.HIDDEN)
                 val sent = clean(c.label).let { if (c.role == Role.KEY) it else safe(it, app) }
                 // It has no name that may be sent, but the app's makers may have said what it does.
                 val made = if (sent == Vocabulary.HIDDEN || sent == Target.NO_NAME) makersName(c.id, c.role) else null
@@ -80,7 +81,7 @@ class ScreenReader(private val screenHeight: () -> Int) {
     }
 
     /** In a personal app, number buttons are how a phone number or PIN is typed. Which ones were pressed must never be kept. */
-    fun isSecretKey(target: Target, screen: Screen?) = target.role == Role.KEY && screen != null && screen.app !in NOT_PERSONAL
+    fun isSecretKey(target: Target, screen: Screen?) = screen != null && Private.privateKey(screen.app, target.role)
 
     /** The box that the number buttons fill. */
     fun numberBox(screen: Screen): Target {
@@ -136,7 +137,7 @@ class ScreenReader(private val screenHeight: () -> Int) {
                             field -> Role.FIELD
                             tab -> Role.TAB
                             node.isCheckable -> Role.SWITCH
-                            name.length <= 2 && name.all(Char::isDigit) || DIAL_KEY.matches(name) || "digit" in id || id.endsWith("setup_delete") -> Role.KEY
+                            name.length in 1..2 && name.all(Char::isDigit) || DIAL_KEY.matches(name) || "digit" in id || id.endsWith("setup_delete") -> Role.KEY
                             list || inList || node.collectionItemInfo != null -> Role.ITEM
                             else -> Role.BUTTON
                         },

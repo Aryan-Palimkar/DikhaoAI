@@ -49,7 +49,17 @@ fun likeness(a: Set<String>, b: Set<String>): Double? = if (a.size < 2 || b.size
 fun movedBy(from: Screen, to: Screen): Int? {
     fun once(s: Screen) = s.controls.filter { it.label != Target.NO_NAME }.groupBy { Triple(it.label, it.id, it.role) }.filterValues { it.size == 1 }.mapValues { it.value[0] }
     val later = once(to)
-    val moves = once(from).mapNotNull { (k, c) -> later[k]?.takeIf { it.left == c.left }?.let { it.top - c.top } }.filter { abs(it) > 4 }.sorted()
+    val paired = once(from).mapNotNull { (k, c) ->
+        later[k]?.takeIf { it.left == c.left }?.let { c to (it.top - c.top) }
+    }.filter { abs(it.second) > 4 }
+    val moves = paired.map { it.second }.sorted()
+    // A fast fling can leave only two rows in common. Require two distinct rows moving
+    // the same distance, not a toolbar shrinking or two children inside a single row.
+    if (moves.size == 2 && from.canScroll && to.canScroll && from.app == to.app &&
+        paired.all { it.first.role == Role.ITEM } && paired[0].first.top != paired[1].first.top &&
+        moves[0] * moves[1].toLong() > 0 && abs(moves[0] - moves[1]) <= maxOf(8, abs(moves[0]) / 12)) {
+        return moves[0]
+    }
     val same = maxOf(moves.count { it > 0 }, moves.count { it < 0 })
     return moves.getOrNull(moves.size / 2)?.takeIf { same >= 3 && same >= moves.size * 0.8 }
 }

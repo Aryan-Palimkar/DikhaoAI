@@ -28,6 +28,13 @@ data class Place(val on: Control?, val edge: Boolean = false)
 class Recorder(private val app: String, private val appName: String) {
     private val events = mutableListOf<Event>()
     val actions: Int get() = events.count { it !is Event.Seen }
+
+    private fun numberField(screen: Screen?): Target =
+        screen?.controls?.firstOrNull { it.role == Role.FIELD }?.let { Target.of(it, screen) }
+            ?: Target(SOME_NUMBER, "", Role.FIELD)
+
+    // Clock keeps the keypad in place as digits change. A running countdown alone is not a new action.
+    private fun unchanged(a: Screen, b: Screen) = a.shape == b.shape && a.timerEntry == b.timerEntry
     /** This phone tells of touches, so nothing has to be concluded from a changing screen. */
     private var feels = false
     private var touchedAt = 0L
@@ -45,6 +52,12 @@ class Recorder(private val app: String, private val appName: String) {
         // Until now nobody had touched anything, so whatever changed did so by itself.
         if (!feels) { feels = true; events.removeAll { it is Event.Missed }; shorten() }
         judge()
+        // Some dial pads never emit CLICKED. A coordinate alone must never reveal which key was pressed.
+        val on = place?.on
+        if (on != null && Private.privateKey(lastLook?.app ?: app, on.role)) {
+            onType(numberField(lastLook))
+            return
+        }
         events += Event.Missed(now, place = place)
         touchedAt = now; flow = 1.0; carried = place?.on?.top ?: 0; rolled = false; scrolling = false
     }
@@ -59,7 +72,7 @@ class Recorder(private val app: String, private val appName: String) {
         val from = before(i)
         val to = (events.last() as? Event.Seen)?.screen
         val alike = if (from == null || to == null) 0.0 else likeness(pageOf(from), to) ?: alike(from.labels, to.labels)
-        val nothing = from == null || to == null || from.shape == to.shape
+        val nothing = from == null || to == null || unchanged(from, to)
         // A list also reports scrolling when it only opens. In a real scroll the buttons around the list stay, or each look still shows some of the last.
         val around = if (from == null || to == null) null else likeness(pageOf(from, rows = false), pageOf(to, rows = false))
         if (nothing || scrolling && rolled || touch.slid && (around?.let { it >= 0.6 } ?: (flow >= 0.3)) || from?.keyboard != to?.keyboard && alike >= 0.5) { events.removeAt(i); shorten(); return }
@@ -110,7 +123,10 @@ class Recorder(private val app: String, private val appName: String) {
         return Unsure(i, n + 1, page, guess, back, name(presses.getOrNull(n - 1)?.value), name(presses.getOrNull(n + 1)?.value))
     }
 
-    fun itWas(u: Unsure, pressed: Control) { events[u.i] = Event.Tap(Target.of(pressed, u.page)) }
+    fun itWas(u: Unsure, pressed: Control) {
+        events[u.i] = if (Private.privateKey(u.page.app, pressed.role)) Event.Type(numberField(u.page))
+        else Event.Tap(Target.of(pressed, u.page))
+    }
     fun wentBack(u: Unsure) { events[u.i] = (events[u.i] as Event.Missed).copy(back = true) }
     fun nothingPressed(u: Unsure) { events.removeAt(u.i); shorten() }
     val isFull: Boolean get() = events.size >= 76
@@ -125,9 +141,9 @@ class Recorder(private val app: String, private val appName: String) {
         val before = events.filterIsInstance<Event.Seen>().lastOrNull()?.screen
         when {
             before == null -> events += Event.Seen(screen, now)
-            last is Event.Seen && (last.screen.shape == screen.shape || now - last.at < 700 && last.screen.controls.size <= screen.controls.size) -> events[events.lastIndex] = last.copy(screen = screen)
+            last is Event.Seen && (unchanged(last.screen, screen) || now - last.at < 700 && last.screen.controls.size <= screen.controls.size) -> events[events.lastIndex] = last.copy(screen = screen)
             last is Event.Seen && now - last.at >= 1000 && !scrolled && changedByAPress(last.screen, screen) -> { events += Event.Missed(); events += Event.Seen(screen, now) }
-            before.shape != screen.shape || (last !is Event.Seen && before.texts != screen.texts) -> events += Event.Seen(screen, now)
+            !unchanged(before, screen) || (last !is Event.Seen && before.texts != screen.texts) -> events += Event.Seen(screen, now)
         }
     }
 
@@ -135,12 +151,12 @@ class Recorder(private val app: String, private val appName: String) {
     private fun follow(screen: Screen, now: Long) {
         val last = events.lastOrNull()
         if (last is Event.Seen) {
-            if (last.screen.shape == screen.shape || now - last.at < 700 || events.getOrNull(events.lastIndex - 1) is Event.Seen) events[events.lastIndex] = last.copy(screen = screen)
+            if (unchanged(last.screen, screen) || now - last.at < 700 || events.getOrNull(events.lastIndex - 1) is Event.Seen) events[events.lastIndex] = last.copy(screen = screen)
             else events += Event.Seen(screen, now)
             return
         }
         val from = before(events.size)
-        if (from == null || from.shape != screen.shape || last !is Event.Missed && from.texts != screen.texts) events += Event.Seen(screen, now)
+        if (from == null || !unchanged(from, screen) || last !is Event.Missed && from.texts != screen.texts) events += Event.Seen(screen, now)
     }
 
     /** Pop-ups close and pickers move on without always reporting the press. A page that is only still loading does not count. */
@@ -156,6 +172,7 @@ class Recorder(private val app: String, private val appName: String) {
 
     fun onTap(target: Target, now: Long = Long.MAX_VALUE) {
         if (isFull) return
+        if (Private.privateKey(lastLook?.app ?: app, target.role)) return onType(numberField(lastLook))
         if (feels) {
             val touch = events.lastOrNull { it !is Event.Seen }
             // Where the finger was is surer than a report, which can be late and belong to an earlier press.

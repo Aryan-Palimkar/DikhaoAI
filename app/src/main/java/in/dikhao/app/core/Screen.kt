@@ -134,6 +134,12 @@ object Private {
         return out.take(60)
     }
 
+    // Only a clock's keypad describes a lesson value. Other keypads may be entering a private number.
+    private val clocks = setOf(ClockTimer.APP, "com.android.deskclock", "com.sec.android.app.clockpackage",
+        "com.coloros.alarmclock", "com.oneplus.deskclock")
+
+    fun privateKey(app: String, role: Role) = role == Role.KEY && app !in clocks
+
     private val blocked = listOf("bank", "upi", "wallet", "paytm", "phonepe", "paisa", "bhim", "cred.", "razorpay", "authenticator", "password", "digilocker", "aadhaar", "vending", "packageinstaller")
 
     /** Dikhao never watches money, identity, password or install screens. */
