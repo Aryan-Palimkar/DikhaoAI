@@ -98,6 +98,12 @@ import `in`.dikhao.app.Dikhao
 import `in`.dikhao.app.Dikhao.t
 import `in`.dikhao.app.Page
 import `in`.dikhao.app.core.Lesson
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.runtime.key
+import `in`.dikhao.app.core.makersName
+import `in`.dikhao.app.core.Target
+import `in`.dikhao.app.core.Screen
+import `in`.dikhao.app.core.Control
 import `in`.dikhao.app.core.Private
 import `in`.dikhao.app.core.inLanguage
 
@@ -119,7 +125,7 @@ private fun depth(page: Page) = when (page) {
     Page.Language -> 0
     Page.Home -> 1
     is Page.Access, Page.ChooseApp, Page.Opening, is Page.Message -> 2
-    is Page.Consent -> 3
+    is Page.WhatWasIt, is Page.Consent -> 3
     Page.Thinking -> 4
     is Page.Review, is Page.Problem -> 5
     is Page.Ready -> 6
@@ -144,6 +150,7 @@ private fun Pages() {
                 Page.Home -> Home()
                 is Page.Access -> Access()
                 Page.ChooseApp -> ChooseApp()
+                is Page.WhatWasIt -> WhatWasIt(page)
                 is Page.Consent -> Consent(page)
                 Page.Thinking -> Thinking()
                 Page.Opening -> Thinking(opening = true)
@@ -451,6 +458,50 @@ private fun ChooseApp() {
         ) { AppIcon(app, 52.dp); Spacer(Modifier.width(16.dp)); Text(name, style = MaterialTheme.typography.titleLarge) }
         Text(t("बैंक और पैसे वाले ऐप यहाँ नहीं दिखते।", "Banking and payment apps are left out."), style = MaterialTheme.typography.bodyMedium, color = Quiet)
     }
+}
+
+/** One press the app kept to itself. The most likely button comes first, so that usually one tap is enough. */
+@Composable
+private fun WhatWasIt(page: Page.WhatWasIt) {
+    val press = page.press
+    val name = remember(page.app) { runCatching { Dikhao.nameOf(page.app) }.getOrDefault("") }
+    key(press.i, press.number) {
+        PageFrame {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                AppIcon(page.app, 48.dp)
+                Text(t("${page.of} में से ${press.number}", "Press ${press.number} of ${page.of}"), style = MaterialTheme.typography.bodyLarge, color = Teal)
+            }
+            Big(t("यहाँ क्या दबाया था?", "What did you press here?"))
+            if (press.earlier != null || press.later != null) Panel {
+                // Where it was, in the order of the task, so that it is easy to remember.
+                press.earlier?.let { Text(it, style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis) }
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) { Mark(26.dp); Text(t("फिर यह…", "Then this one…"), style = MaterialTheme.typography.titleLarge, color = Teal) }
+                press.later?.let { Text(it, style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis) }
+            }
+            Body(t("$name ने नहीं बताया कि कौन सा बटन था।", "$name did not say which button it was."), Quiet)
+            press.guess?.let { g -> Main(t("${called(g, press.page)}  •  शायद यही", "${called(g, press.page)}  •  Probably this")) { Dikhao.itWas(press, g) } }
+            if (press.back) Main(t("पीछे गए थे  •  शायद यही", "I went back  •  Probably this")) { Dikhao.itWas(press, null, back = true) }
+            val others = press.page.controls.filter { it != press.guess }.distinctBy { if (it.label == Target.NO_NAME) it.id + it.top + it.left else it.label.lowercase() }.sortedWith(compareBy({ it.top }, { it.left }))
+            if (others.isNotEmpty()) Choices {
+                others.forEachIndexed { n, c -> if (n > 0) Between(); Choice(called(c, press.page)) { Dikhao.itWas(press, c) } }
+            }
+            Choices {
+                if (!press.back) { Choice(t("पीछे गए थे", "I went back"), Quiet) { Dikhao.itWas(press, null, back = true) }; Between() }
+                Choice(t("कुछ नहीं दबाया था", "I did not press anything"), Quiet) { Dikhao.itWas(press, null) }
+            }
+        }
+    }
+}
+
+/** What to call a button when speaking to the teacher. This stays on the phone, so names may be shown. */
+private fun called(c: Control, page: Screen): String {
+    if (c.label != Target.NO_NAME) return c.label
+    makersName(c.id, c.role)?.let { return it.removeSurrounding("(", ")") }
+    val wide = page.controls.maxOf { it.right }.coerceAtLeast(1)
+    val x = (c.left + c.right) / 2; val y = (c.top + c.bottom) / 2
+    val row = if (y < page.height * 0.33) t("ऊपर", "top") else if (y > page.height * 0.66) t("नीचे", "bottom") else t("बीच में", "middle")
+    val side = if (x < wide * 0.33) t("बाएँ", "left") else if (x > wide * 0.66) t("दाएँ", "right") else ""
+    return t("बिना नाम का बटन", "Button without a name") + " ($row${if (side.isEmpty()) "" else " $side"})"
 }
 
 @Composable

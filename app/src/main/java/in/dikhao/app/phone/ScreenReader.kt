@@ -69,7 +69,9 @@ class ScreenReader(private val screenHeight: () -> Int) {
                 all.firstOrNull { it.left == r.left && it.top == r.top && it.right == r.right && it.bottom == r.bottom }
                     ?: all.singleOrNull { id.isNotEmpty() && it.id == id }
             }
-            if (c != null) return Target.of(c, before)
+            // While a menu slides open, one item can be where its neighbour was. What the press itself says is surer then.
+            val named = own?.replace(SPACES, " ")?.trim()?.let { o -> before?.controls?.singleOrNull { it.label.equals(o, true) } }
+            if (c != null) return Target.of(if (named != null && named.role == c.role && named.id == c.id) named else c, before)
         }
         val raw = own ?: node?.let(::label).orEmpty()
         val label = raw.replace(SPACES, " ").trim().take(60).ifEmpty { Target.NO_NAME }
@@ -98,6 +100,8 @@ class ScreenReader(private val screenHeight: () -> Int) {
         val controls = ArrayList<Control>()
         val texts = ArrayList<Pair<String, Rect>>()
         val words = ArrayList<Word>()
+        /** Where in [controls] the texts inside a button belong. */
+        private var owner = -1
         var scrolls = false
         var timerEntry: String? = null
         val timerReadings = ArrayList<Int>()
@@ -140,12 +144,16 @@ class ScreenReader(private val screenHeight: () -> Int) {
                         symbol = !field && !tab && name.length > 2 && !showsText(node, 0),
                     )
                     // A button inside a button with the same name is one button to a person.
-                    if (inControl == null || inControl.label != here.label) controls += here
+                    if (inControl == null || inControl.label != here.label) { controls += here; owner = controls.lastIndex }
                 }
             } else if (here == null) {
                 (node.text ?: node.contentDescription)?.toString()?.takeIf { it.isNotBlank() }?.let { texts += it to r }
             }
-            for (i in 0 until node.childCount) node.getChild(i)?.let { visit(it, here, inList || list) }
+            val mine = owner
+            if (here != null && mine >= 0 && !field) node.text?.toString()?.trim()?.take(80)?.takeIf { it.isNotEmpty() }?.let { said ->
+                controls[mine].let { if (it.within.size < 12 && said !in it.within) controls[mine] = it.copy(within = it.within + said) }
+            }
+            for (i in 0 until node.childCount) { node.getChild(i)?.let { visit(it, here, inList || list) }; owner = mine }
         }
     }
 

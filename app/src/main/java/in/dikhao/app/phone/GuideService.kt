@@ -75,7 +75,26 @@ class GuideService : AccessibilityService() {
 
     fun teach(app: String, name: String) {
         begin(Teaching(app, Recorder(app, name)))
+        if (session is Teaching) overlay.feel(::touched)
     }
+
+    /** Someone touched the screen while teaching. The app has not reacted yet, so this is the page as it was when they pressed. */
+    private fun touched() {
+        val s = session as? Teaching ?: return
+        if (paused || !entered || screen == null) return
+        val root = rootInActiveWindow
+        val app = root?.packageName?.toString()
+        if (root != null && (app == s.app || app in AppWords.CHOOSERS)) {
+            val now = pageNow(root)
+            if (reader.sawPassword) return pause(s)
+            screen = now
+            s.recorder.onScreen(now, SystemClock.elapsedRealtime())
+        }
+        s.recorder.onTouch(SystemClock.elapsedRealtime())
+        lookIn(120)
+    }
+
+    private fun pageNow(root: AccessibilityNodeInfo) = reader.read(root, floatingOver(root)).copy(keyboard = windows.any { it.type == AccessibilityWindowInfo.TYPE_INPUT_METHOD })
 
     fun practise(lesson: Lesson, alone: Boolean) {
         begin(Learning(lesson.app, lesson, alone, Dikhao.waysBack(lesson)))
@@ -203,16 +222,16 @@ class GuideService : AccessibilityService() {
         session = null; screen = null; said = ""; awaySince = null
         paused = false; pausedNoteUntil = 0L; entered = false; completing = false; generation++
         handler.removeCallbacksAndMessages(null); nextLook = Long.MAX_VALUE
-        overlay.hide(); voice.stop(); reader.forget()
+        overlay.hide(); overlay.unfeel(); voice.stop(); reader.forget()
     }
 
     private fun finishTeaching() {
         val s = session as? Teaching ?: return
         if (!s.recorder.isFull) lookNow()
         if (session !== s || paused) return
+        s.recorder.close()
         end()
-        if (s.recorder.actions == 0) Dikhao.page = `in`.dikhao.app.Page.Problem(t("मुझे कोई काम नहीं दिखा। एक बार फिर दिखाइए।", "I did not see anything being done. Please show me again."), s.app)
-        else Dikhao.understand(s.recorder, s.app)
+        Dikhao.understand(s.recorder, s.app)
         openDikhao()
     }
 
@@ -274,7 +293,7 @@ class GuideService : AccessibilityService() {
             if (s is Learning && s.lesson.person != null) coverWhilePaused(s, root)
             return
         }
-        val now = reader.read(root, floatingOver(root))
+        val now = pageNow(root)
         if (reader.sawPassword) return pause(s)
         if (!entered || screen == null) { entered = true; controls(s) }
         screen = now

@@ -22,6 +22,12 @@
 - `web/lib/ai.js`: the two prompts and the model calls.
 - `web/test/cases.js`: the demonstrations and screens the AI is scored on.
 
+## Recording rules
+
+- One touch is one press (`Recorder.onTouch`). Apps report only some presses, and some late, so a report only fills in which button it was.
+- Touches that scroll, type, move the keyboard or do nothing are dropped. Nothing else may vanish.
+- What stays unknown is asked, with a guess first (`unsure`, `likelyPress`). The AI never fills it in.
+
 ## Guidance rules
 
 - Judge progress by the screen as well as the tap.

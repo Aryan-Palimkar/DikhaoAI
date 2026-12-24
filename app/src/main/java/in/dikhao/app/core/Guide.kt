@@ -96,6 +96,14 @@ class Guide(
         homeStep = -1
     }
 
+    /** The screen as it was last seen, to know which row a press was on. */
+    private var seen: Screen? = null
+
+    private fun choosesPerson(a: Action) = !a.any && !a.types && lesson.person != null && a.target.label == lesson.person && Vocabulary.HIDDEN in a.target.forAi
+
+    /** The row she pressed is that person's, whatever else is written in it. */
+    private fun Action.isPressedBy(pressed: Target) = target.sameAs(pressed) || choosesPerson(this) && seen?.let { pressed.find(it) }?.isAbout(target.label) == true
+
     fun onTap(target: Target, now: Long) {
         timer?.press(target, now)
         recent.addLast(target.forAi); if (recent.size > 6) recent.removeFirst()
@@ -103,7 +111,7 @@ class Guide(
         missingSince = null
         lastRole = target.role
         tapsSince++
-        if (path.getOrNull(at)?.action?.target?.sameAs(target) == true) done += at
+        if (path.getOrNull(at)?.action?.isPressedBy(target) == true) done += at
         val way = wayBack
         if (way != null) {
             if (way.target != null && way.target.sameAs(target)) {
@@ -116,12 +124,12 @@ class Guide(
             wayBack = null
         }
         asking = null
-        taught = path.any { it.action.target.sameAs(target) }
+        taught = path.any { it.action.isPressedBy(target) }
         // She typed and pressed the next taught button at once, before the typing was counted.
         while (path.getOrNull(at)?.action?.let { it.types && !it.target.sameAs(target) } == true && at in done && path.drop(at + 1).firstOrNull { !it.action.types }?.action?.target?.sameAs(target) == true) forward()
         val here = path.getOrNull(at) ?: return
         if (here.action.any && (target.role == Role.ITEM || Vocabulary.HIDDEN in target.forAi)) { done += at; astray = false; forward(); return }
-        if (here.action.target.sameAs(target)) {
+        if (here.action.isPressedBy(target)) {
             astray = false
             if (!here.action.types) forward()
         } else if (!(here.action.types && target.role == Role.KEY)) {
@@ -155,6 +163,7 @@ class Guide(
             }
         }
         val cue = next(screen, now)
+        seen = screen
         // Never lead her to a send button unless it is certain who it goes to.
         if (cue is Cue.Point && cue.control in covered(screen)) return Cue.Say(notFor())
         // The name is not on this page, but nothing has changed since it was. Ask her to look as well.
@@ -186,7 +195,10 @@ class Guide(
     /** Choosing the one person. The AI cannot help with a name it never sees, so all of this happens here. Null when she is somewhere else entirely. */
     private fun choosePerson(name: String, screen: Screen, now: Long): Cue? {
         val rows = screen.controls.filter { it.role == Role.ITEM && Vocabulary.HIDDEN in it.forAi }
-        val found = screen.controls.filter { it.label.equals(name, ignoreCase = true) && Vocabulary.HIDDEN in it.forAi }
+        val about = screen.controls.filter { it.isAbout(name) && Vocabulary.HIDDEN in it.forAi }
+        // The same name can also be on a story or a small picture. The row the teacher pressed was of one kind, so prefer that.
+        val kind = path[at].action.target.id
+        val found = about.filter { kind.isNotEmpty() && it.id == kind }.ifEmpty { about }
         if (found.none { it.role == Role.ITEM } && screen.isOnlyFor(name) == true) { done += at; forward(); astray = false; return next(screen, now) }
         if (people == null && rows.isNotEmpty() && !(astray && lastRole == Role.ITEM)) people = screen.labels
         val onList = people?.let { alike(it, screen.labels) >= 0.5 } == true
@@ -242,8 +254,9 @@ class Guide(
         }
         if (asking != null || now - movedAt < SETTLE) return Cue.Wait
         path.getOrNull(at)?.action?.let { a ->
-            if (a.any && !astray) return chooseOwn(screen, now)
-            if (!a.any && !a.types && lesson.person != null && a.target.label == lesson.person && Vocabulary.HIDDEN in a.target.forAi) choosePerson(a.target.label, screen, now)?.let { return it }
+            if (now - steadySince >= STEADY) elsewhere(screen)?.let { at = it; astray = false; missingSince = null; typedAt = null; return next(screen, now) }
+            if (a.any && !astray && (onPage(a, screen) != false || path.getOrNull(at + 1)?.action?.target?.find(screen) != null)) return chooseOwn(screen, now)
+            if (choosesPerson(a)) choosePerson(a.target.label, screen, now)?.let { return it }
         }
         // The teacher was on another tab here. That is certain, so there is nothing to ask the AI.
         val step = path.getOrNull(at)?.action
@@ -272,7 +285,7 @@ class Guide(
 
         if (at >= path.size) return waitThenAsk(screen, now)
         val place = path[at]
-        val control = place.action.target.find(screen)
+        val control = if (place.action.any) null else place.action.target.find(screen)
         if (control != null) {
             missingSince = null
             rescuesInARow = 0
@@ -296,13 +309,30 @@ class Guide(
             if (later != null) { at = later; missingSince = null; return next(screen, now) }
         }
         // Another taught button is here, so this is the right screen and the one she needs is further down.
-        val rightScreen = !lesson.borrowed && path.any { it !== place && it.action.target.role != Role.TAB && it.action.target.find(screen) != null }
+        // If it is known what the page of this step looks like, that decides. Another button of the lesson can be on several pages.
+        val page = onPage(place.action, screen)
+        val rightScreen = page ?: (!lesson.borrowed && path.any { it !== place && it.action.target.role != Role.TAB && it.action.target.find(screen) != null })
         val missing = now - (missingSince ?: now)
-        if (screen.canScroll && place.action.below && now - steadySince < SCROLLING && missingFor(now) >= SETTLE) return Cue.Scroll
+        if (screen.canScroll && place.action.below && page != false && now - steadySince < SCROLLING && missingFor(now) >= SETTLE) return Cue.Scroll
         if (screen.canScroll && rightScreen && !screen.floating && missing >= PATIENCE && missing < SCROLLING) return Cue.Scroll
         // The same, when the phone did not report the press. A small pop-up is left to the AI, which can read what it says.
         if (!lesson.borrowed && !rightScreen && screen.controls.size >= 5 && missingFor(now) >= STEADY && now - steadySince >= STEADY) wayHome(screen)?.let { return it }
         return waitThenAsk(screen, now)
+    }
+
+    /** Is this the page where the teacher did it? Null when that was not noted. */
+    private fun onPage(a: Action, screen: Screen): Boolean? = if (lesson.borrowed) null else likeness(a.page, screen)?.let { it >= 0.5 }
+
+    /**
+     * She is on the page of an earlier step: still on the list of chats, or back at the start.
+     * Found by comparing pages, so it does not matter how she got there or whether the phone reported it.
+     * Never used to go ahead, or a wrong choice, such as 7 o'clock for 6, would pass unnoticed.
+     */
+    private fun elsewhere(screen: Screen): Int? {
+        if (lastRole == Role.KEY || timer != null || path.getOrNull(at)?.let { onPage(it.action, screen) } != false) return null
+        return path.indices.filter { it < at }.mapNotNull { i -> likeness(path[i].action.page, screen)?.takeIf { it >= 0.6 }?.let { i to it } }
+            .filter { (i, _) -> path[i].action.let { it.any || choosesPerson(it) || it.target.find(screen) != null } }
+            .maxWithOrNull(compareBy({ it.second }, { -kotlin.math.abs(it.first - at) }))?.first
     }
 
     /** Back to the page where the next taught button was, a moment ago. Null when that is not known, or when it has been tried. */
@@ -564,7 +594,7 @@ class Guide(
         return lesson.finish.isNotEmpty() && lesson.finish.count { it in now } >= lesson.finish.size * 0.7
     }
 
-    private fun Target.sameAs(other: Target) = if (label == Target.NO_NAME) id == other.id else label.equals(other.label, true) && (id.isEmpty() || other.id.isEmpty() || id == other.id)
+    private fun Target.sameAs(other: Target) = if (label == Target.NO_NAME) id == other.id else almost(Control(other.label, other.id, other.role)) || label.equals(other.label, true) && (id.isEmpty() || other.id.isEmpty() || id == other.id)
 
     private companion object {
         const val SETTLE = 350L

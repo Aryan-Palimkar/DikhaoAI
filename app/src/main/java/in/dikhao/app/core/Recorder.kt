@@ -6,28 +6,113 @@ import org.json.JSONObject
 sealed interface Event {
     data class Tap(val target: Target) : Event
     data class Type(val target: Target) : Event
-    /** The screen changed, but Android did not say what was pressed. The AI works it out from the screens around it. */
-    data object Missed : Event
+    /**
+     * Something was pressed, but it is not known what. [at] is when the screen was touched, or -1 on a phone that does not tell, where the
+     * press was only noticed because the screen changed. [back] means the teacher said that she went back.
+     */
+    data class Missed(val at: Long = -1, val slid: Boolean = false, val back: Boolean = false) : Event { val open get() = at >= 0 && !back }
     data class Seen(val screen: Screen, val at: Long) : Event
 }
 
-/** Turns one demonstration into a short, ordered list. It notes that something was typed, never what. */
+/**
+ * Turns one demonstration into a short, ordered list. It notes that something was typed, never what.
+ *
+ * Apps do not report every press, and report some late. But Android tells of every touch, though not where it was. So each touch is one press, kept
+ * in its place, and is given its button when the app reports it. Whatever is left open at the end is asked, never guessed: see [unsure].
+ */
 class Recorder(private val app: String, private val appName: String) {
     private val events = mutableListOf<Event>()
     val actions: Int get() = events.count { it !is Event.Seen }
+    /** This phone tells of touches, so nothing has to be concluded from a changing screen. */
+    private var feels = false
+    private var touchedAt = 0L
+    /** How well the page kept hold of itself since the touch. While a list is scrolled, each look still shows some of the one before. */
+    private var flow = 1.0
+    private var lastLook: Screen? = null
+
+    /** The screen was touched. [onScreen] must have been given the page as it was just then. */
+    fun onTouch(now: Long) {
+        if (isFull) return
+        // Until now nobody had touched anything, so whatever changed did so by itself.
+        if (!feels) { feels = true; events.removeAll { it is Event.Missed }; shorten() }
+        judge()
+        events += Event.Missed(now)
+        touchedAt = now; flow = 1.0
+    }
+
+    /** Call when the demonstration is over, before anything else is asked of it. */
+    fun close() = judge()
+
+    /** Drops the last touch if it did nothing, only scrolled, or only opened or closed the keyboard. */
+    private fun judge() {
+        val i = events.indexOfLast { it !is Event.Seen }
+        val touch = (events.getOrNull(i) as? Event.Missed)?.takeIf { it.open } ?: return
+        val from = before(i)
+        val to = (events.last() as? Event.Seen)?.screen
+        val alike = if (from == null || to == null) 0.0 else likeness(pageOf(from), to) ?: alike(from.labels, to.labels)
+        val nothing = from == null || to == null || from.shape == to.shape
+        // A list also reports scrolling when it only opens. In a real scroll the buttons around the list stay, or each look still shows some of the last.
+        val around = if (from == null || to == null) null else likeness(pageOf(from, rows = false), pageOf(to, rows = false))
+        if (nothing || touch.slid && (around?.let { it >= 0.6 } ?: (flow >= 0.3)) || from?.keyboard != to?.keyboard && alike >= 0.5) { events.removeAt(i); shorten() }
+    }
+
+    /** Between two presses only the first and the last look at a page matter: where it began, and what was reached by scrolling. */
+    private fun shorten() {
+        var i = 1
+        while (i < events.size - 1) if (events[i - 1] is Event.Seen && events[i] is Event.Seen && events[i + 1] is Event.Seen) events.removeAt(i) else i++
+    }
+
+    private fun before(i: Int) = events.take(i).filterIsInstance<Event.Seen>().lastOrNull()?.screen
+    private fun after(i: Int) = events.drop(i + 1).takeWhile { it is Event.Seen || it is Event.Missed }.filterIsInstance<Event.Seen>().map { it.screen }
+
+    /** A press whose button only the teacher can tell. [guess] fits what came next, and [back] means that the page before came back. */
+    class Unsure(val i: Int, val number: Int, val page: Screen, val guess: Control?, val back: Boolean, val earlier: String?, val later: String?)
+
+    /** The first press that is still open, or null when all are known. */
+    fun unsure(): Unsure? {
+        val i = events.indices.firstOrNull { (events[it] as? Event.Missed)?.open == true && who(it) == null } ?: return null
+        val page = before(i) ?: return null
+        val next = (events.getOrNull(i + 1) as? Event.Seen)?.let { events.drop(i + 1).takeWhile { e -> e is Event.Seen }.last() as Event.Seen }?.screen
+        val guess = next?.let { likelyPress(page, it) }
+        val previous = events.take(i).filterIsInstance<Event.Seen>().map { it.screen }.lastOrNull { (likeness(pageOf(page), it) ?: 1.0) < 0.5 }
+        val back = guess == null && next != null && previous != null && (likeness(pageOf(previous), next) ?: 0.0) >= 0.8
+        val presses = events.withIndex().filter { it.value !is Event.Seen }
+        fun name(e: Event?) = ((e as? Event.Tap)?.target ?: (e as? Event.Type)?.target)?.label?.takeIf { it != Target.NO_NAME }
+        val n = presses.indexOfFirst { it.index == i }
+        return Unsure(i, n + 1, page, guess, back, name(presses.getOrNull(n - 1)?.value), name(presses.getOrNull(n + 1)?.value))
+    }
+
+    fun itWas(u: Unsure, pressed: Control) { events[u.i] = Event.Tap(Target.of(pressed, u.page)) }
+    fun wentBack(u: Unsure) { events[u.i] = (events[u.i] as Event.Missed).copy(back = true) }
+    fun nothingPressed(u: Unsure) { events.removeAt(u.i); shorten() }
     val isFull: Boolean get() = events.size >= 76
 
     fun onScreen(screen: Screen, now: Long) {
         if (isFull) return
+        lastLook?.let { flow = minOf(flow, likeness(pageOf(it), screen) ?: alike(it.labels, screen.labels)) }
+        lastLook = screen
+        if (feels) return follow(screen, now)
         val scrolled = scrolledAt >= 0 && events.lastOrNull().let { it is Event.Seen && it.at <= scrolledAt && it.screen.title == screen.title && (it.screen.labels intersect screen.labels).isNotEmpty() }
         val last = events.lastOrNull()
         val before = events.filterIsInstance<Event.Seen>().lastOrNull()?.screen
         when {
             before == null -> events += Event.Seen(screen, now)
             last is Event.Seen && (last.screen.shape == screen.shape || now - last.at < 700 && last.screen.controls.size <= screen.controls.size) -> events[events.lastIndex] = last.copy(screen = screen)
-            last is Event.Seen && now - last.at >= 1000 && !scrolled && changedByAPress(last.screen, screen) -> { events += Event.Missed; events += Event.Seen(screen, now) }
+            last is Event.Seen && now - last.at >= 1000 && !scrolled && changedByAPress(last.screen, screen) -> { events += Event.Missed(); events += Event.Seen(screen, now) }
             before.shape != screen.shape || (last !is Event.Seen && before.texts != screen.texts) -> events += Event.Seen(screen, now)
         }
+    }
+
+    /** The page as it began after a press, and as it is now. */
+    private fun follow(screen: Screen, now: Long) {
+        val last = events.lastOrNull()
+        if (last is Event.Seen) {
+            if (last.screen.shape == screen.shape || now - last.at < 700 || events.getOrNull(events.lastIndex - 1) is Event.Seen) events[events.lastIndex] = last.copy(screen = screen)
+            else events += Event.Seen(screen, now)
+            return
+        }
+        val from = before(events.size)
+        if (from == null || from.shape != screen.shape || last !is Event.Missed && from.texts != screen.texts) events += Event.Seen(screen, now)
     }
 
     /** Pop-ups close and pickers move on without always reporting the press. A page that is only still loading does not count. */
@@ -35,10 +120,23 @@ class Recorder(private val app: String, private val appName: String) {
         old.controls.size >= 3 && !new.labels.containsAll(old.labels) && (alike(old.labels, new.labels) < 0.8 || old.chosen != new.chosen)
 
     private var scrolledAt = -1L
-    fun onScroll(now: Long) { scrolledAt = now }
+    fun onScroll(now: Long) {
+        scrolledAt = now
+        val i = events.indexOfLast { it !is Event.Seen }
+        (events.getOrNull(i) as? Event.Missed)?.takeIf { it.open && now - it.at < 1500 }?.let { events[i] = it.copy(slid = true) }
+    }
 
     fun onTap(target: Target, now: Long = Long.MAX_VALUE) {
         if (isFull) return
+        if (feels) {
+            // The report belongs to a touch, however late it comes: to the last one made where this button was.
+            val open = events.indices.filter { (events[it] as? Event.Missed)?.open == true }
+            val i = open.lastOrNull { n -> before(n)?.let { target.find(it) } != null } ?: open.lastOrNull()
+            if (i != null) events[i] = Event.Tap(target)
+            // One touch can be reported twice, by a row and by something inside it. Without any touch it came from a keyboard or another helper.
+            else if (now - touchedAt >= 1000) events += Event.Tap(target)
+            return
+        }
         // Some screens open just before Android reports the press that opened them.
         val seen = events.lastOrNull() as? Event.Seen
         if (events.getOrNull(events.lastIndex - 1) is Event.Missed && seen != null && now - seen.at < 700) events[events.lastIndex - 1] = Event.Tap(target)
@@ -46,6 +144,12 @@ class Recorder(private val app: String, private val appName: String) {
     }
 
     fun onType(target: Target) {
+        if (feels) {
+            // That touch was on the keyboard, and the one before it was on the box itself.
+            fun drop(when_: (Int) -> Boolean) { val i = events.indexOfLast { it !is Event.Seen }; if ((events.getOrNull(i) as? Event.Missed)?.open == true && when_(i)) { events.removeAt(i); shorten() } }
+            drop { true }
+            drop { i -> before(i)?.let { target.find(it) } != null }
+        }
         // Typing a word sends an event per letter. Keep one.
         val last = events.lastOrNull { it !is Event.Seen }
         // Number buttons and the box they fill both report typing. The box is the one to point at later.
@@ -64,9 +168,9 @@ class Recorder(private val app: String, private val appName: String) {
             val o = JSONObject().put("id", "E${i + 1}")
             when (e) {
                 is Event.Tap -> o.put("kind", "tap").put("label", e.target.forAi).put("role", e.target.role.wire).put("symbol", e.target.symbol)
-                    .also { if (Vocabulary.HIDDEN in e.target.forAi) it.put("choice", if (isPerson(e.target, i)) "person" else "own") }
+                    .also { if (Vocabulary.HIDDEN in e.target.forAi) it.put("choice", if (who(i) != null) "person" else "own") }
                 is Event.Type -> o.put("kind", "type").put("label", e.target.forAi)
-                is Event.Missed -> o.put("kind", "missed")
+                is Event.Missed -> o.put("kind", "missed").also { if (e.back) it.put("back", true) }
                 is Event.Seen -> o.put("kind", "screen").put("title", e.screen.titleForAi)
                     .put("buttons", JSONArray(e.screen.controls.map { it.forAi }.distinct().take(40))).put("on", JSONArray(e.screen.chosen.take(12).toList()))
                     .put("texts", JSONArray(e.screen.textsForAi.take(12)))
@@ -90,20 +194,24 @@ class Recorder(private val app: String, private val appName: String) {
     }
 
     /**
-     * Some apps report no presses at all. When a name from a list is the heading of the next screen, that is the one that was pressed.
-     * It must be certain: several hidden names look alike to the AI, and guessing could send something to the wrong person.
+     * The person or group that was chosen, when that is certain: a name in the row is the heading of the page that opened. The row may also show a
+     * message or a time. It must be certain, because several hidden names look alike to the AI, and guessing could send something to the wrong person.
      */
-    private fun settled(i: Int): Event {
+    private fun who(i: Int): Target? {
+        val screen = before(i) ?: return null
         val e = events[i]
-        if (e !is Event.Missed) return e
-        val before = events.take(i).filterIsInstance<Event.Seen>().last().screen
-        val row = before.controls.filter { it.role == Role.ITEM && Vocabulary.HIDDEN in it.forAi }.map { Target.of(it, before) }.singleOrNull { isPerson(it, i) }
-        return if (row != null) Event.Tap(row) else e
+        val rows = when {
+            e is Event.Tap && Vocabulary.HIDDEN in e.target.forAi -> listOf(e.target.find(screen) ?: Control(e.target.label, e.target.id, e.target.role, forAi = e.target.forAi))
+            e is Event.Missed && !e.back -> screen.controls.filter { it.role == Role.ITEM && Vocabulary.HIDDEN in it.forAi }
+            else -> return null
+        }
+        val next = after(i)
+        val (row, name) = rows.mapNotNull { c -> c.names().firstOrNull { n -> !screen.isHeadedBy(n) && next.any { it.isHeadedBy(n) && it.isOnlyFor(n) != false } }?.let { c to it } }
+            .distinctBy { it.second }.singleOrNull() ?: return null
+        return Target(name, row.id, row.role, forAi = Vocabulary.HIDDEN)
     }
 
-    /** She pressed a name, and the next screen was that person's. */
-    private fun isPerson(target: Target, i: Int) = Vocabulary.HIDDEN in target.forAi &&
-        events.drop(i + 1).takeWhile { it is Event.Seen || it is Event.Missed }.filterIsInstance<Event.Seen>().any { it.screen.isOnlyFor(target.label) == true }
+    private fun settled(i: Int): Event = who(i)?.let { Event.Tap(it) } ?: events[i]
 
     private fun tap(target: Target, i: Int): Action {
         val next = events.drop(i + 1).takeWhile { it is Event.Seen }.filterIsInstance<Event.Seen>().map { it.screen }
@@ -111,9 +219,14 @@ class Recorder(private val app: String, private val appName: String) {
         val before = earlier.lastOrNull()?.labels.orEmpty()
         val after = next.firstOrNull { it.controls.size >= 3 && alike(it.labels, before) < 0.8 }?.labels.orEmpty()
         val first = earlier.firstOrNull { it.controls.size >= 3 }
-        if (Vocabulary.HIDDEN in target.forAi && !isPerson(target, i)) return Action(false, target, any = true)
-        return Action(false, target, after, below = first?.canScroll == true && target.find(first) == null && target.find(earlier.last()) != null, tab = tabBefore(i).takeIf { target.role != Role.TAB })
+        val page = pageAt(i)
+        if (Vocabulary.HIDDEN in target.forAi && who(i) == null) return Action(false, target, any = true, page = page)
+        return Action(false, target, after, below = first?.canScroll == true && target.find(first) == null && target.find(earlier.last()) != null, tab = tabBefore(i).takeIf { target.role != Role.TAB }, page = page)
     }
+
+    /** All of the page the teacher saw before this, also what was scrolled past. */
+    private fun pageAt(i: Int): Set<String> = events.take(i).takeLastWhile { it is Event.Seen }.filterIsInstance<Event.Seen>().ifEmpty { events.take(i).filterIsInstance<Event.Seen>().takeLast(1) }
+        .flatMap { pageOf(it.screen) }.toSet()
 
     private fun tabBefore(i: Int): Target? {
         val screen = events.take(i).filterIsInstance<Event.Seen>().lastOrNull()?.screen ?: return null
@@ -134,7 +247,7 @@ class Recorder(private val app: String, private val appName: String) {
                         val control = before.controls.lastOrNull { it.forAi == pressed[eventId] } ?: return null
                         tap(Target.of(control, before), i)
                     }
-                    is Event.Type -> Action(true, e.target, tab = tabBefore(i))
+                    is Event.Type -> Action(true, e.target, tab = tabBefore(i), page = pageAt(i))
                     else -> return null
                 }
             }

@@ -31,6 +31,19 @@ test('proves the slips in a demonstration', () => {
   assert.deepEqual(slips('HARD save a contact, with a detour and a pop-up').certain.sort(), ['E2', 'E4'])
   for (const name of ['HARD save a contact', 'HARD bigger text, deep in Settings']) assert.deepEqual(slips(name), { certain: [], possible: [] })
 })
+test('going back is never a step, and a step with two buttons becomes two', () => {
+  const page = (id, ...buttons) => ({ id, kind: 'screen', title: '', buttons, texts: [] })
+  const tap = (id, label, more) => ({ id, kind: 'tap', label, role: 'button', ...more })
+  const body = [page('E1', 'Help', 'View once', 'Send'), tap('E2', 'Help'), page('E3', 'Close'), { id: 'E4', kind: 'missed', back: true, secret: 1 }, page('E5', 'Help', 'View once', 'Send'),
+    tap('E6', 'View once'), page('E7', 'View once', 'View twice'), tap('E8', 'View twice', { role: 'item' }), page('E9', 'View twice', 'Send')]
+  const { events } = cleanLessonRequest({ v: 1, locales: ['hi', 'en'], app: 'x', events: body })
+  assert.deepEqual(events[3], { id: 'E4', kind: 'missed', back: true })
+  const both = (x) => ({ hi: 'यह करें', en: x })
+  const d = tidyLesson({ status: 'ready', goal: both('g'), success: both('s'), pressed: [{ id: 'E4', label: 'Close' }], ignored: [{ events: ['E2', 'E4'], reason: both('a slip') }],
+    steps: [{ events: ['E6', 'E8'], say: both('Choose View twice'), why: both('w') }] }, events)
+  assert.deepEqual(d.steps.map((s) => [s.events, s.say.en]), [[['E6'], "Press 'View once'."], [['E8'], "Press 'View twice'."]])
+  assert.deepEqual(lessonProblems(d, events, ['hi', 'en']), [])
+})
 test('tidies joined IDs and listed screens', () => assert.deepEqual(tidyLesson({ steps: [{ events: ['E6, E7'] }], ignored: [{ events: ['E1', 'E2'] }, { events: ['E3'] }] }, events), { steps: [{ events: ['E6', 'E7'] }], ignored: [{ events: ['E2'] }] }))
 test('rejects a missing language', () => assert.match(lesson((d) => { d.steps[0].say = { hi: 'क', en: '' } }), /missing/))
 

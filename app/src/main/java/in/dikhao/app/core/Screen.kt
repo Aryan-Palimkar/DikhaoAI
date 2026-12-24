@@ -14,6 +14,8 @@ data class Control(
     val symbol: Boolean = false,
     /** The name with anything private hidden. Only this may leave the phone. */
     val forAi: String = label,
+    /** Each text inside it, such as a name, a message and a time. Never leaves the phone. */
+    val within: List<String> = emptyList(),
 )
 
 data class Word(val text: String, val top: Int, val bottom: Int)
@@ -36,6 +38,8 @@ data class Screen(
     val floating: Boolean = false,
     /** Send buttons that are partly covered. They can still be pressed at the edge, so they still count. */
     val halfHiddenSend: List<Control> = emptyList(),
+    /** The keyboard is open. It hides and shows parts of a page without anybody pressing them. */
+    val keyboard: Boolean = false,
 ) {
     /** Changes when the person reaches a different screen, but not when a clock ticks. */
     val shape: String get() = steady(titleForAi) + controls.joinToString("|") { it.id + (if (it.role == Role.KEY) it.label else steady(it.forAi)) + it.on }
@@ -58,6 +62,9 @@ data class Screen(
         if (controls.size in 1..4) texts.firstOrNull { holds(it, name) && '?' in it }?.let { return !MORE.containsMatchIn(it) }
         return null
     }
+
+    /** The page is about [name]. Text beside a send button does not count here, because it can also be a setting such as "View twice". */
+    fun isHeadedBy(name: String) = words.any { it.bottom <= height * 0.2 && same(it.text, name) }
     private fun same(a: String, b: String) = a.trim().equals(b.trim(), ignoreCase = true)
     private fun holds(text: String, name: String) = Regex("(^|[^\\p{L}\\p{N}])" + Regex.escape(name.trim()) + "($|[^\\p{L}\\p{N}])", RegexOption.IGNORE_CASE).containsMatchIn(text)
 
@@ -92,9 +99,14 @@ data class Target(val label: String, val id: String, val role: Role, val nth: In
     fun matches(c: Control) =
         if (label == NO_NAME) id.isNotEmpty() && id == c.id else label.equals(c.label, ignoreCase = true) && (id.isEmpty() || c.id.isEmpty() || id == c.id)
 
+    /** The same button with news added to its name, such as "Inbox" and "Inbox, 5 unread". */
+    fun almost(c: Control) = role == c.role && role != Role.KEY && role != Role.ITEM && Vocabulary.HIDDEN !in forAi && label != NO_NAME && (',' in label || ',' in c.label) &&
+        label.substringBefore(',').trim().let { it.length >= 3 && it.equals(c.label.substringBefore(',').trim(), true) }
+
     /** Null when it is missing, or when it is no longer clear which one is meant. */
     fun find(screen: Screen): Control? {
         val same = screen.controls.filter(::matches)
+        if (same.isEmpty()) return screen.controls.singleOrNull(::almost)
         return if (same.size == 1) same[0] else same.getOrNull(nth)
     }
 

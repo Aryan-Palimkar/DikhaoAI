@@ -48,6 +48,23 @@ class Overlay(private val service: AccessibilityService) {
 
     fun clear() { picture?.let(windows::removeView); picture = null }
 
+    private var feeler: View? = null
+
+    /**
+     * One see-through dot that Android tells of every touch elsewhere on the screen. It does not take the touch, and is not told where it was:
+     * other apps' touches arrive as 0, 0, and only those on our own buttons have a place.
+     */
+    fun feel(touched: () -> Unit) {
+        if (feeler != null) return
+        feeler = View(service).also { v ->
+            v.importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+            v.setOnTouchListener { _, e -> if (e.action == MotionEvent.ACTION_OUTSIDE && e.rawX == 0f && e.rawY == 0f) touched(); false }
+            windows.addView(v, window(1, 1, LayoutParams.FLAG_NOT_TOUCH_MODAL or LayoutParams.FLAG_WATCH_OUTSIDE_TOUCH).apply { gravity = Gravity.TOP or Gravity.LEFT })
+        }
+    }
+
+    fun unfeel() { feeler?.let(windows::removeView); feeler = null }
+
     private val shields = ArrayList<Pair<Control, View>>()
     private var shieldPressed: () -> Unit = {}
 

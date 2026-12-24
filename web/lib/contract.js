@@ -31,7 +31,7 @@ export function cleanLessonRequest(body) {
     need(e?.id === id, `event ${i + 1} must have id ${id}`)
     if (e.kind === 'tap') return { id, kind: 'tap', label: cleanText(e.label) || '[no name]', role: role(e.role), ...(e.symbol === true && { symbol: true }), ...(['person', 'own'].includes(e.choice) && { choice: e.choice }) }
     if (e.kind === 'type') return { id, kind: 'type', field: cleanText(e.label) || '[no name]' }
-    if (e.kind === 'missed') return { id, kind: 'missed' }
+    if (e.kind === 'missed') return { id, kind: 'missed', ...(e.back === true && { back: true }) }
     if (e.kind === 'screen') {
       const on = texts(e.on, 12)
       return { id, kind: 'screen', title: cleanText(e.title), buttons: texts(e.buttons, 40), ...(on.length && { on }), texts: texts(e.texts, 12) }
@@ -82,15 +82,37 @@ export const lessonSchema = (locales) => ({
   required: ['last_screen', 'pressed', 'status', 'goal', 'question', 'steps', 'ignored', 'success'],
 })
 
+// A picture has no words on it, so its name is said without quoting it. A private thing is the learner's own choice.
+const PRESS = {
+  hi: (name, picture) => (!name ? 'अपनी पसंद चुनिए।' : picture ? `${name} वाला बटन दबाइए।` : `'${name}' दबाइए।`),
+  en: (name, picture) => (!name ? 'Choose the one you want.' : picture ? `Press the ${name} button.` : `Press '${name}'.`),
+  mr: (name, picture) => (!name ? 'तुमची निवड करा.' : picture ? `${name} चे बटण दाबा.` : `'${name}' दाबा.`),
+}
+
+/** The learner sees one circle at a time, so a step with two buttons becomes two steps, instead of making the teacher wait for another answer. */
+function oneEach(step, byId, pressed) {
+  const isPress = (id) => { const e = byId.get(id); return e && e.kind !== 'type' && e.role !== 'key' && e.role !== 'field' }
+  if (step.events.filter(isPress).length < 2 || step.events.some((id) => byId.get(id)?.kind === 'screen')) return [step]
+  const parts = []
+  for (const id of step.events) if (!parts.length || isPress(id) || isPress(parts.at(-1).at(-1))) parts.push([id]); else parts.at(-1).push(id)
+  return parts.map((events) => {
+    const e = byId.get(events.at(-1)), label = pressed(e) ?? ''
+    if (!isPress(events.at(-1))) return { ...step, events }
+    const name = /^\[/.test(label) ? '' : label.replace(/^\(|\)$/g, '')
+    return { ...step, events, say: Object.fromEntries(Object.keys(step.say ?? {}).map((l) => [l, PRESS[l](name, e.symbol || label.startsWith('('))])) }
+  })
+}
+
 /** Models sometimes write "E4, E5" as one ID, or list screens as left out. Neither changes the meaning. */
 export function tidyLesson(draft, events) {
   const split = (list) => (Array.isArray(list) ? list : []).flatMap((id) => String(id).match(/E\d+/g) ?? [String(id)])
   const screens = new Set(events.filter((e) => e.kind === 'screen').map((e) => e.id))
   // A screen that changed by itself is neither a step nor a slip. Nor is a slow result of the button pressed just before.
-  const pressed = (e) => (e.kind === 'missed' ? draft.pressed?.find((p) => p.id === e.id)?.label : e.label)
+  const pressed = (e) => (e.back ? '' : e.kind === 'missed' ? draft.pressed?.find((p) => p.id === e.id)?.label : e.label)
   const acts = events.filter((e) => e.kind !== 'screen')
   const itself = new Set(acts.filter((e, i) => e.kind === 'missed' && (!pressed(e) || (acts[i - 1]?.kind === 'tap' && pressed(e) === acts[i - 1].label))).map((e) => e.id))
   draft.steps = (draft.steps ?? []).map((s) => ({ ...s, events: split(s.events).filter((id) => !itself.has(id)) })).filter((s) => s.events.length || !itself.size)
+    .flatMap((s) => oneEach(s, new Map(events.map((e) => [e.id, e])), pressed))
   draft.ignored = (draft.ignored ?? []).map((x) => ({ ...x, events: split(x.events).filter((id) => !screens.has(id) && !itself.has(id)) })).filter((x) => x.events.length)
   return draft
 }

@@ -7,6 +7,7 @@ import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import `in`.dikhao.app.core.ClockTimer
+import `in`.dikhao.app.core.Control
 import `in`.dikhao.app.core.Lesson
 import `in`.dikhao.app.core.Recorder
 import `in`.dikhao.app.core.inLanguage
@@ -30,6 +31,8 @@ sealed interface Page {
     data object ChooseApp : Page
     /** [hidden] presses were on things whose names stay on the phone. */
     data class Consent(val app: String, val preview: String, val presses: Int, val hidden: Int = 0) : Page
+    /** The app did not say what was pressed here, so the teacher is asked. [of] counts all presses. */
+    data class WhatWasIt(val app: String, val press: Recorder.Unsure, val of: Int) : Page
     data object Thinking : Page
     data object Opening : Page
     /** [sent] is what the AI received, or null when the lesson came from another phone. */
@@ -115,14 +118,39 @@ object Dikhao {
         service.practise(lesson, alone)
     }
 
+    fun nameOf(app: String) = context.packageManager.let { it.getApplicationLabel(it.getApplicationInfo(app, 0)).toString() }
+
     fun missingApp() {
         page = Page.Message(t("ऐप नहीं खुला", "Could not open the app"), t("देखिए यह ऐप इस फ़ोन में है या नहीं।", "Check that this app is installed and enabled."))
     }
 
-    /** Hold the exact redacted request in memory until the teacher agrees to send it. */
+    private var asking: Pair<Recorder, String>? = null
+
+    /** First the teacher fills in what the app kept to itself, one press at a time. Only then is there anything to send. */
     fun understand(recorder: Recorder, app: String) {
+        asking = recorder to app
+        val open = recorder.unsure()
+        page = when {
+            recorder.actions == 0 -> Page.Problem(t("मुझे कोई काम नहीं दिखा। एक बार फिर दिखाइए।", "I did not see anything being done. Please show me again."), app)
+            open != null -> Page.WhatWasIt(app, open, recorder.actions)
+            else -> return review(recorder, app)
+        }
+    }
+
+    /** What the teacher says it was: a button, or going back, or nothing at all. */
+    fun itWas(press: Recorder.Unsure, button: Control?, back: Boolean = false) {
+        val (recorder, app) = asking ?: return cancel()
+        if (button != null) recorder.itWas(press, button) else if (back) recorder.wentBack(press) else recorder.nothingPressed(press)
+        understand(recorder, app)
+    }
+
+    /** Hold the exact redacted request in memory until the teacher agrees to send it. */
+    private fun review(recorder: Recorder, app: String) {
+        asking = null
         val request = recorder.request(listOf("hi", "en"))
         recording = Recording(recorder, app, request)
+        // For finding faults with a cable. Only what the AI would get, only in test builds, and replaced each time.
+        if (BuildConfig.DEBUG) runCatching { File(context.filesDir, "last-recording.json").writeText(request.toString()) }
         page = Page.Consent(app, readable(request), request.getJSONArray("events").objects().count { it.getString("kind") != "screen" },
             request.getJSONArray("events").objects().count { it.optString("choice") == "own" })
     }
@@ -188,6 +216,7 @@ object Dikhao {
         afterLanguage = Page.Home
         asked++
         recording = null
+        asking = null
         page = ((page as? Page.Access)?.then as? Page.Ready) ?: Page.Home
     }
 
@@ -250,7 +279,7 @@ object Dikhao {
             e.getString("id") + " " + when (e.getString("kind")) {
                 "tap" -> "• ${t("दबाया", "Pressed")}: ${e.getString("label")}"
                 "type" -> "• ${t("कुछ लिखा", "Typed something in")}: ${e.getString("label")}"
-                "missed" -> "• ${t("कुछ दबाया, पर फ़ोन ने नाम नहीं बताया", "Something was pressed, but the phone did not say what")}"
+                "missed" -> "• " + if (e.optBoolean("back")) t("पीछे गए", "Went back") else t("कुछ दबाया, पर फ़ोन ने नाम नहीं बताया", "Something was pressed, but the phone did not say what")
                 else -> listOf(e.optString("title"), e.getJSONArray("buttons").join(" · "), e.getJSONArray("texts").join(" · "), e.getJSONArray("on").join(" · "))
                     .filter { it.isNotBlank() }.joinToString("\n") { it.replace("\"", "") }
             }
