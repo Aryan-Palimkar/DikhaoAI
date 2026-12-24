@@ -20,7 +20,11 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Box
 import androidx.compose.runtime.SideEffect
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalView
 import androidx.core.view.WindowCompat
@@ -107,7 +111,7 @@ fun DikhaoApp() {
             WindowCompat.getInsetsController(it, view).apply { isAppearanceLightStatusBars = !night; isAppearanceLightNavigationBars = !night }
         }
     }
-    DikhaoTheme(night) { Pages() }
+    NewLook(Dikhao::chooseNight) { DikhaoTheme(night) { Pages() } }
 }
 
 /** How far along a page is, so that going on moves one way and going back moves the other. */
@@ -294,7 +298,13 @@ private fun Language() {
     }) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             Mark(48.dp, draws = true)
-            Text("Dikhao • दिखाओ", style = MaterialTheme.typography.titleLarge)
+            Text(if (hindi) "दिखाओ" else "Dikhao", Modifier.weight(1f), style = MaterialTheme.typography.titleLarge)
+            val night = Dikhao.night ?: isSystemInDarkTheme()
+            val change = LocalNewLook.current
+            var middle by remember { mutableStateOf(Offset.Zero) }
+            Box(Modifier.clip(CircleShape).onGloballyPositioned { middle = it.boundsInRoot().center }
+                .toggleable(night, role = Role.Switch) { change(middle, it) }
+                .semantics { contentDescription = if (hindi) "रात वाले रंग" else "Night colours" }) { SunAndMoon() }
         }
         Big("अपनी भाषा चुनिए\nChoose your language")
         Body(if (hindi) "अपने फ़ोन पर एक बार देखकर, खुद करना सीखिए।" else "Watch once, then try it yourself on your phone.", Quiet)
@@ -318,15 +328,6 @@ private fun Language() {
             OnOffChoice(if (hindi) "बोलकर समझाएँ" else "Read guidance aloud", Dikhao.speakAloud, set = Dikhao::setSpeech)
             Between()
             OnOffChoice(if (hindi) "धीरे बोलें" else "Speak more slowly", Dikhao.slowSpeech, set = Dikhao::chooseSlowSpeech)
-            Between()
-            val night = Dikhao.night ?: isSystemInDarkTheme()
-            Row(Modifier.fillMaxWidth().toggleable(night, role = Role.Switch, onValueChange = Dikhao::chooseNight).heightIn(min = 76.dp).padding(horizontal = 18.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                Column(Modifier.weight(1f).padding(end = 12.dp)) {
-                    Body(if (hindi) "रात वाले रंग" else "Night colours")
-                    Text(if (night) (if (hindi) "रात" else "Night") else if (hindi) "दिन" else "Day", style = MaterialTheme.typography.bodyMedium, color = Quiet)
-                }
-                SunAndMoon()
-            }
         }
     }
 }
@@ -467,6 +468,10 @@ private fun Consent(page: Page.Consent) {
         Panel {
             Body(t("स्क्रीन की तस्वीर नहीं भेजते। Google अपनी सेवा सुधारने के लिए यह जानकारी इस्तेमाल कर सकता है।",
                 "No screenshots are sent. Google may use the information to improve its services."), Quiet)
+        }
+        if (page.hidden >= 2 && page.hidden * 2 >= page.presses) Panel {
+            Body(t("यहाँ ${page.hidden} बटनों के नाम निजी हो सकते थे, इसलिए छिपा दिए। शायद AI यह काम न समझ पाए।", "The names of ${page.hidden} things you pressed might be private, so they are hidden. The AI may not understand this task."))
+            Text(t("ऐसा हो तो छोटा काम दिखाइए, या उसी काम का कोई दूसरा रास्ता।", "If so, show a shorter task or another way to do it."), style = MaterialTheme.typography.bodyMedium, color = Quiet)
         }
         TextButton({ details = !details }) {
             Body(if (details) t("जानकारी छिपाएँ", "Hide details") else t("क्या भेजा जाएगा?", "Review what will be sent"), Teal)

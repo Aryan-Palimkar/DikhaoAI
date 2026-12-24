@@ -44,6 +44,7 @@ Following the taught path, finding buttons, drawing the circle and speaking are 
 | Lesson sent to a phone in another language | Works on the emulator: contact and alarm taught in English, then done in the Hindi versions of the apps |
 | A real phone | Works on a OnePlus Nord CE6 (Android 16) with OnePlus's own Clock: taught, practised with a wrong turn, finished |
 | Send a photo to one person | Works in our own sample chat app: a wrong chat and a second person were both blocked, and the send button stayed covered through a pause. Not yet tried in WhatsApp. |
+| Gmail, Instagram and similar apps | Everyday button names are now understood. The AI made correct lessons from made-up recordings of both, but this is not yet tried in the real apps. |
 | Samsung, Xiaomi and other brands, a phone set to Hindi, WhatsApp | Not tested |
 | Wrong presses | Tried on the emulator in Contacts and Clock: wrong tab, wrong person, menu, wrong box, saving an empty form, wrong number, a list opened over the form, closing the form halfway, Home, and turning the phone |
 | Demo video | [1:49, silent](web/public/dikhao.mp4): a real recording of the app and the live AI on the emulator, partly sped up |
@@ -78,7 +79,7 @@ Needs Java 17+, Node 22+, the Android SDK (platform 36, build tools 36.0.0) and 
 - Dikhao looks only while someone is teaching or learning, and only at that app. Banking and payment apps are left out.
 - Nothing goes to the AI until someone agrees. Making a lesson and getting AI help while practising are asked separately, because practice reads the learner's own screen. AI help is off until someone says yes for that lesson, and can be turned off again.
 - The AI gets button names and short text from the screen. It never gets screenshots or what was typed.
-- In personal apps such as Contacts and Phone, only the app's own fixed words are sent, such as "Save". Names, messages and dialled numbers stay on the phone.
+- In personal apps such as Contacts, Gmail and Instagram, only the app's own fixed words, a built-in list of everyday button words, and what the app's makers call a button are sent, such as "Save" or "composer camera". Names, messages and dialled numbers stay on the phone.
 - In Clock and Settings, short on-screen text is sent, without long numbers or email addresses. Practise with made-up details.
 - A lesson sent to another phone holds only its steps and button names. Lessons about one person or chat cannot be sent, and a lesson from elsewhere is checked and shown before it is kept.
 - Google may use data sent on Gemini's free plan to improve its products.

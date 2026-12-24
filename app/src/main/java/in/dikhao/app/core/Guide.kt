@@ -441,7 +441,7 @@ class Guide(
     private fun here(screen: Screen): String {
         if (screen.floating) return if (language == "hi") "ऊपर कुछ और खुल गया है। " else "Something opened on top. "
         val name = (screen.controls.singleOrNull { it.role == Role.TAB && it.on && it.forAi != home?.controls?.singleOrNull { h -> h.role == Role.TAB && h.on }?.forAi }?.forAi ?: screen.titleForAi)
-        if (name.isEmpty() || name.length > 24 || Vocabulary.HIDDEN in name || name == Target.NO_NAME) return ""
+        if (name.isEmpty() || name.startsWith('(') || name.length > 24 || Vocabulary.HIDDEN in name || name == Target.NO_NAME) return ""
         return if (language == "hi") "यह '$name' है। " else "This is '$name'. "
     }
 

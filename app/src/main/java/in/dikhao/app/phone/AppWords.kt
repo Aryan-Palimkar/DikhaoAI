@@ -5,6 +5,7 @@ import android.content.res.Configuration
 import android.content.res.Resources
 import android.util.Log
 import `in`.dikhao.app.BuildConfig
+import `in`.dikhao.app.core.CommonWords
 import `in`.dikhao.app.core.Vocabulary
 import java.util.Locale
 
@@ -19,7 +20,7 @@ object AppWords {
     /** Calls [ready] at once with the words in the phone's language, and again when the rest are in. */
     fun load(context: Context, app: String, ready: (Vocabulary) -> Unit) {
         val started = System.currentTimeMillis()
-        val words = HashSet<String>()
+        val words = HashSet<String>(CommonWords.all)
         fun add(from: String, language: String?) = runCatching {
             val here = context.createPackageContext(from, 0)
             val there = if (language == null) here else here.createConfigurationContext(Configuration(here.resources.configuration).apply { setLocale(Locale.forLanguageTag("$language-IN")) })

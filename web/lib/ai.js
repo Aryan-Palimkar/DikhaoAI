@@ -9,6 +9,7 @@ Thinking:
 - People slip while showing. Leave out anything that was undone, replaced or unrelated, such as a page opened and left, or a value cleared and entered again, and list it in "ignored" with the reason. Events listed in "slips" were certainly undone: always ignore them. Events in "returned_to_same_screen" are often a detour; keep them only if they changed something the goal needs. "missed" means the screen changed but the phone did not report what was pressed. Compare the screen before and after it, and give the button that explains the change in "pressed": for example a number on a clock face, or OK when a pop-up closes and its choice was applied. Then use the event like a tap. If the screen changed by itself, leave "label" empty and ignore the event. Every tap, type and missed event must be either in a step or in "ignored", never both.
 - Join taps that make one idea into one step, such as the number keys of one duration. Otherwise a step has exactly one button, because the learner sees one circle at a time: choosing an hour, choosing AM and pressing OK are three steps. The goal names the value that was set, such as "सुबह सात बजे का अलार्म लगाना". A button that starts, saves or confirms is always its own step.
 - Tapping a field and then typing in it is one step.
+- Some buttons show the present choice and change it when pressed. If a button is pressed and the next screen has another name in its place, such as "Keep in chat" turning into "View once", they chose the new one. Say so: "इसे तब तक दबाइए जब तक 'View once' न दिखे", and if it matters, put it in the goal.
 - Teach only a finished task. A small tip that appears over the result does not matter; judge the screen beneath it. If the last screen still offers the button that would complete it, such as Start after a duration or Save on a filled form, the task was not finished: use "clarify" and ask what they meant. If nothing was achieved, use "clarify" too. Then leave steps and ignored empty.
 - If the task moves money, or involves passwords or one-time codes, use "unsupported".
 
@@ -16,6 +17,7 @@ Writing:
 - Respectful: आप in Hindi, तुम्ही in Marathi. One short sentence per step, no technical words.
 - Use only Devanagari for Hindi and Marathi prose. Keep English controls in Latin script.
 - Keep each button's name exactly as it appears on the screen, in single quotes, even when speaking Hindi or Marathi.
+- A name in round brackets, such as "(composer camera)", is what the app's makers call the button. The learner cannot see it: never quote it, say what the button does.
 - "symbol" means the button shows only a picture, so the learner cannot see its name. Never quote that name. Say what it does, such as "नया नंबर जोड़ने वाला बटन दबाइए".
 - When typing, ask the learner for their own value: "नाम लिखिए", never a value you made up.
 - Say numbers as people do: "पाँच मिनट", "five minutes".`
@@ -41,7 +43,7 @@ If you cannot tell, what=not_sure, do=nothing. Never guess.
 
 "control" must be the n of a control in the list. "resume" is the taught step to continue from after they do what you say.
 
-Say one or two short sentences, at most 20 words in all, because they are read aloud: first, kindly, where they are, then the one thing to do now. ${say.respect} Name the button exactly as shown, in single quotes. If it has "symbol", it shows only a picture and they cannot see its name: do not quote it, say what it does, such as "${say.close}". Name the page they are on, such as "${say.page}". Never say they are in the wrong place, never use words like wrong or mistake, and never mention numbers, steps or controls lists.`
+Say one or two short sentences, at most 20 words in all, because they are read aloud: first, kindly, where they are, then the one thing to do now. ${say.respect} Name the button exactly as shown, in single quotes. A name in round brackets is not on the screen either. If it has "symbol", it shows only a picture and they cannot see its name: do not quote it, say what it does, such as "${say.close}". Name the page they are on, such as "${say.page}". Never say they are in the wrong place, never use words like wrong or mistake, and never mention numbers, steps or controls lists.`
 
 const OTHER_PHONE = `
 

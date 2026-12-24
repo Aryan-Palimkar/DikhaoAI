@@ -1,5 +1,11 @@
 package `in`.dikhao.app.ui
 
+import android.app.Activity
+import android.graphics.Bitmap
+import android.os.Handler
+import android.os.Looper
+import android.view.PixelCopy
+import android.view.Window
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearEasing
@@ -13,31 +19,52 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.interaction.InteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.RoundRect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Outline
+import androidx.compose.ui.graphics.RectangleShape
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathOperation
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.rotate
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import kotlin.math.PI
 import kotlin.math.cos
+import kotlin.math.hypot
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlin.coroutines.resume
 import kotlin.math.sin
 
 // Everything here moves once and then rests. Nothing blinks, and text never moves while it is being read.
@@ -47,10 +74,9 @@ import kotlin.math.sin
 @Composable
 fun Light(turn: Int) {
     val drift = animateFloatAsState(turn * 0.8f, tween(1400, easing = FastOutSlowInEasing), label = "light")
-    val warm = Marigold; val cool = Teal; val night = LocalNight.current
+    val warm = Marigold; val cool = Teal; val strength = if (Cream == Night.cream) 0.16f else 0.11f
     Canvas(Modifier.fillMaxSize()) {
         val move = drift.value
-        val strength = 0.11f + 0.05f * night()
         band(0.02f, 0.26f, 0.20f, move, warm.copy(alpha = strength))
         band(0.13f, 0.05f, 0.13f, move + 1.7f, cool.copy(alpha = strength * 0.6f))
         band(0.98f, 0.74f, 0.20f, move + 3.1f, warm.copy(alpha = strength * 0.8f))
@@ -68,6 +94,53 @@ private fun DrawScope.band(from: Float, to: Float, thick: Float, phase: Float, c
         close()
     }
     drawPath(path, Brush.verticalGradient(listOf(color, color.copy(alpha = 0f)), minOf(a, b), maxOf(a, b) + t))
+}
+
+/** Changes to the other look, which opens as a growing circle from the given place. */
+val LocalNewLook = staticCompositionLocalOf<(Offset, Boolean) -> Unit> { { _, _ -> } }
+
+/** What the window shows now. Taken only when it is needed, because keeping one ready slows every page. */
+private suspend fun picture(window: Window): ImageBitmap? = suspendCancellableCoroutine { wait ->
+    val view = window.decorView
+    val bitmap = Bitmap.createBitmap(view.width.coerceAtLeast(1), view.height.coerceAtLeast(1), Bitmap.Config.ARGB_8888)
+    runCatching {
+        PixelCopy.request(window, bitmap, { done -> wait.resume(if (done == PixelCopy.SUCCESS) bitmap.asImageBitmap() else null) }, Handler(Looper.getMainLooper()))
+    }.onFailure { wait.resume(null) }
+}
+
+/** A picture of the old look lies underneath while the new page opens over it, so the page has to be coloured only once. */
+@Composable
+fun NewLook(choose: (Boolean) -> Unit, content: @Composable () -> Unit) {
+    val window = (LocalView.current.context as? Activity)?.window
+    val scope = rememberCoroutineScope()
+    val grow = remember { Animatable(1f) }
+    var old by remember { mutableStateOf<ImageBitmap?>(null) }
+    var from by remember { mutableStateOf(Offset.Zero) }
+    val last = remember { arrayOfNulls<Job>(1) }
+    val change: (Offset, Boolean) -> Unit = { at, on ->
+        val before = last[0]
+        last[0] = scope.launch {
+            before?.cancelAndJoin()
+            grow.snapTo(0f); from = at
+            old = window?.let { picture(it) }
+            choose(on)
+            try { grow.animateTo(1f, tween(LOOK_MS, easing = FastOutSlowInEasing)) } finally { old = null }
+        }
+    }
+    CompositionLocalProvider(LocalNewLook provides change) {
+        old?.let { picture -> Canvas(Modifier.fillMaxSize()) { drawImage(picture) } }
+        // A round clip is drawn quickly by the phone itself. Cutting a hole in the picture instead is several times slower.
+        Box(Modifier.fillMaxSize().graphicsLayer {
+            val open = grow.value
+            clip = old != null
+            shape = if (old == null) RectangleShape else object : Shape {
+                override fun createOutline(size: Size, layoutDirection: LayoutDirection, density: Density): Outline {
+                    val far = hypot(maxOf(from.x, size.width - from.x), maxOf(from.y, size.height - from.y)) * open
+                    return Outline.Rounded(RoundRect(Rect(from, far), CornerRadius(far)))
+                }
+            }
+        }) { content() }
+    }
 }
 
 /** A button gives a little under the finger, so that a press is felt to have worked. */

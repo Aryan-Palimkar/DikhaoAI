@@ -10,16 +10,12 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.ReadOnlyComposable
 import androidx.compose.runtime.compositionLocalOf
-import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.staticCompositionLocalOf
-import androidx.compose.runtime.getValue
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.sp
-import kotlin.math.roundToInt
 
 /** The colours of one look. Checked by ThemeTest, because pale text is the first thing older eyes lose. */
 class Palette(
@@ -35,15 +31,6 @@ val Night = Palette(
     cream = Color(0xFF0E1918), card = Color(0xFF172625), mint = Color(0xFF1C3633), deep = Color(0xFF1C3633), line = Color(0xFF3A524E),
     ink = Color(0xFFF5F1E8), quiet = Color(0xFFB9C7C3), teal = Color(0xFF7ADBCB), onTeal = Color(0xFF06302B), marigold = Color(0xFFFFB433),
 )
-
-private fun between(a: Palette, b: Palette, f: Float) = when (f) {
-    0f -> a
-    1f -> b
-    else -> Palette(
-        lerp(a.cream, b.cream, f), lerp(a.card, b.card, f), lerp(a.mint, b.mint, f), lerp(a.deep, b.deep, f), lerp(a.line, b.line, f),
-        lerp(a.ink, b.ink, f), lerp(a.quiet, b.quiet, f), lerp(a.teal, b.teal, f), lerp(a.onTeal, b.onTeal, f), lerp(a.marigold, b.marigold, f),
-    )
-}
 
 private val LocalPalette = compositionLocalOf { Day }
 /** 0 in the day, 1 at night, and in between while the look is changing. Read it while drawing, so that no text has to be laid out again. */
@@ -62,10 +49,8 @@ val Marigold @Composable @ReadOnlyComposable get() = LocalPalette.current.marigo
 
 @Composable
 fun DikhaoTheme(night: Boolean, content: @Composable () -> Unit) {
-    val f = animateFloatAsState(if (night) 1f else 0f, tween(700, easing = FastOutSlowInEasing), label = "night")
-    // The page is recoloured in a few steps, because doing it on every frame is too much for a slow phone.
-    val step by remember { derivedStateOf { (f.value * STEPS).roundToInt() } }
-    val p = remember(step) { between(Day, Night, step / STEPS) }
+    val f = animateFloatAsState(if (night) 1f else 0f, tween(LOOK_MS, easing = FastOutSlowInEasing), label = "night")
+    val p = if (night) Night else Day
     CompositionLocalProvider(LocalPalette provides p, LocalNight provides remember { { f.value } }) {
         MaterialTheme(
             colorScheme = lightColorScheme(primary = p.teal, onPrimary = p.onTeal, background = p.cream, onBackground = p.ink, surface = p.cream, onSurface = p.ink, onSurfaceVariant = p.quiet, outline = p.line),
@@ -75,7 +60,8 @@ fun DikhaoTheme(night: Boolean, content: @Composable () -> Unit) {
     }
 }
 
-private const val STEPS = 10f
+/** How long a change between day and night takes. */
+const val LOOK_MS = 650
 
 private val Letters = Typography(
     headlineLarge = TextStyle(fontSize = 32.sp, lineHeight = 44.sp, fontWeight = FontWeight.Bold),

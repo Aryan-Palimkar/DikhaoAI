@@ -28,7 +28,8 @@ sealed interface Page {
     data object Home : Page
     data class Access(val then: Page) : Page
     data object ChooseApp : Page
-    data class Consent(val app: String, val preview: String, val presses: Int) : Page
+    /** [hidden] presses were on things whose names stay on the phone. */
+    data class Consent(val app: String, val preview: String, val presses: Int, val hidden: Int = 0) : Page
     data object Thinking : Page
     data object Opening : Page
     /** [sent] is what the AI received, or null when the lesson came from another phone. */
@@ -122,7 +123,8 @@ object Dikhao {
     fun understand(recorder: Recorder, app: String) {
         val request = recorder.request(listOf("hi", "en"))
         recording = Recording(recorder, app, request)
-        page = Page.Consent(app, readable(request), request.getJSONArray("events").objects().count { it.getString("kind") != "screen" })
+        page = Page.Consent(app, readable(request), request.getJSONArray("events").objects().count { it.getString("kind") != "screen" },
+            request.getJSONArray("events").objects().count { it.optString("choice") == "own" })
     }
 
     fun askAgain() {
@@ -237,7 +239,7 @@ object Dikhao {
             }?.ifBlank { null }
             // A screen that changed by itself was nobody's doing.
             if (step == null && left == null || label == null) null
-            else Noticed(if (label.startsWith("[")) t("निजी नाम छिपाया", "private, hidden") else label.replace("[private]", "…"), step, left?.let { words(it.getJSONObject("reason")) }.orEmpty())
+            else Noticed(if (label.startsWith("[")) t("निजी नाम छिपाया", "private, hidden") else label.replace("[private]", "…").removeSurrounding("(", ")"), step, left?.let { words(it.getJSONObject("reason")) }.orEmpty())
         }.fold(emptyList()) { all, n -> if (all.lastOrNull()?.let { it.label == n.label && it.step == n.step } == true) all else all + n }
     }
 

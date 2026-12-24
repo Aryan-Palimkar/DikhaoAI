@@ -41,7 +41,8 @@ data class Screen(
     val shape: String get() = steady(titleForAi) + controls.joinToString("|") { it.id + (if (it.role == Role.KEY) it.label else steady(it.forAi)) + it.on }
 
     val sendButtons: List<Control> get() = controls.filter(::sends) + halfHiddenSend
-    fun sends(c: Control) = c.role != Role.ITEM && SEND.containsMatchIn(c.label)
+    /** A send button with only a picture is known by what the app's makers called it. */
+    fun sends(c: Control) = c.role != Role.ITEM && (SEND.containsMatchIn(c.label) || c.label == Target.NO_NAME && "send" in c.id.lowercase().split('_'))
 
     /**
      * Whether something sent from here goes to [name] and to nobody else. True or false when the screen says so, null when it does not.

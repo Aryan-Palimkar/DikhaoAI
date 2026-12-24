@@ -12,6 +12,7 @@ import `in`.dikhao.app.core.Screen
 import `in`.dikhao.app.core.Target
 import `in`.dikhao.app.core.Vocabulary
 import `in`.dikhao.app.core.Word
+import `in`.dikhao.app.core.makersName
 import `in`.dikhao.app.core.under
 
 /** Turns Android's view of an app into a simple [Screen], removing private text on the way. */
@@ -39,7 +40,12 @@ class ScreenReader(private val screenHeight: () -> Int) {
             .map { Control("", left = it.left, top = it.top, right = it.right, bottom = it.bottom) }
         val title = nodes.texts.filter { it.second.bottom < screenHeight() * 0.25 }.minByOrNull { it.second.top }?.first ?: ""
         val all = Screen(
-            app, clean(title), nodes.controls.map { c -> c.copy(label = c.label.replace(SPACES, " ").trim().take(60), forAi = clean(c.label).let { if (c.role == Role.KEY) it else safe(it, app) }) },
+            app, clean(title), nodes.controls.map { c ->
+                val sent = clean(c.label).let { if (c.role == Role.KEY) it else safe(it, app) }
+                // It has no name that may be sent, but the app's makers may have said what it does.
+                val made = if (sent == Vocabulary.HIDDEN || sent == Target.NO_NAME) makersName(c.id, c.role) else null
+                c.copy(label = c.label.replace(SPACES, " ").trim().take(60), forAi = made ?: sent, symbol = c.symbol || made != null)
+            },
             nodes.texts.map { clean(it.first) }.filter { it.isNotEmpty() && it != title }.distinct(), nodes.scrolls,
             safe(clean(title), app), nodes.texts.map { safe(clean(it.first), app) }.filter { it.isNotEmpty() && it != Vocabulary.HIDDEN }.distinct(),
             nodes.words, screenHeight(), nodes.timerEntry, nodes.timerReadings,
