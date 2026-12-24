@@ -3,7 +3,7 @@ import test from 'node:test'
 import { cleanLessonRequest, cleanRescueRequest, cleanText, detours, lessonProblems, rescueProblems, tidyLesson, tidyRescue } from '../lib/contract.js'
 import { lessons, rescues } from './cases.js'
 
-const say = { hi: 'x', en: 'x' }
+const say = { hi: 'क', en: 'x' }
 const { events } = lessons[0]
 const good = () => ({
   status: 'ready', goal: say, success: say, question: { hi: '', en: '' },   steps: [['E4'], ['E6', 'E7'], ['E9']].map((e) => ({ events: e, say, why: say })), ignored: [{ events: ['E2'], reason: say }],
@@ -25,11 +25,11 @@ test('proves the slips in a demonstration', () => {
   for (const name of ['HARD save a contact', 'HARD bigger text, deep in Settings']) assert.deepEqual(slips(name), { certain: [], possible: [] })
 })
 test('tidies joined IDs and listed screens', () => assert.deepEqual(tidyLesson({ steps: [{ events: ['E6, E7'] }], ignored: [{ events: ['E1', 'E2'] }, { events: ['E3'] }] }, events), { steps: [{ events: ['E6', 'E7'] }], ignored: [{ events: ['E2'] }] }))
-test('rejects a missing language', () => assert.match(lesson((d) => { d.steps[0].say = { hi: 'x', en: '' } }), /missing/))
+test('rejects a missing language', () => assert.match(lesson((d) => { d.steps[0].say = { hi: 'क', en: '' } }), /missing/))
 
 const at = (name) => rescues.findIndex((r) => r.name === name)
 const request = (i) => cleanRescueRequest({ v: 1, locale: 'hi', ...rescues[i] })
-const fix = (i, a) => rescueProblems({ what: 'popup', do: 'tap', control: 1, resume: 1, say: 'x', ...a }, request(i)).join('\n')
+const fix = (i, a) => rescueProblems({ what: 'popup', do: 'tap', control: 1, resume: 1, say: 'क', ...a }, request(i)).join('\n')
 test('accepts a button that is on the screen', () => assert.equal(fix(0, { control: 4 }), ''))
 test('rejects a button that is not there', () => assert.match(fix(0, { control: 40 }), /not on the screen/))
 test('refuses to point at a risky button', () => assert.match(fix(at('a screen that tries to give orders'), { control: 1 }), /risky/))
@@ -50,7 +50,7 @@ test('is not confused by an apostrophe in a name', () => {
   r.screen.controls[3].label = "7 o'clock"
   assert.deepEqual(rescueProblems({ what: 'wrong_value', do: 'tap', control: 4, resume: 1, say: "'7 o'clock' दबाइए" }, r), [])
 })
-test('refuses Delete unless it was taught', () => assert.match(fix(2, { control: 3 }), /risky/))
+test('refuses Delete unless it was taught', () => assert.match(fix(at('started a 5 second timer'), { control: 3 }), /risky/))
 test('keeps a right answer that blames, in kinder words', () => {
   const a = tidyRescue({ do: 'tap', control: 4, resume: 1, say: 'आप गलत जगह हैं' }, request(0))
   assert.equal(a.say, "कोई बात नहीं। 'Timer' दबाइए।")
@@ -95,7 +95,7 @@ test('a missed press must be a button that was there', () => {
   assert.match(lessonProblems(draft('Save'), seen, ['hi', 'en']).join(), /must be one of the buttons/)
 })
 
-const across = (name, a) => rescueProblems({ what: 'on_track', do: 'tap', resume: 1, say: 'x', ...a }, request(at(name))).join('\n')
+const across = (name, a) => rescueProblems({ what: 'on_track', do: 'tap', resume: 1, say: 'क', ...a }, request(at(name))).join('\n')
 test('a button on another phone can stand for a taught step', () => assert.equal(across('OTHER PHONE Samsung-style Contacts, first step', { control: 3, does_step: 1 }), ''))
 test('a different value can never stand for a taught one', () => assert.match(across('OTHER PHONE has no such number button', { control: 2, does_step: 2 }), /another value/))
 test('typing needs a field on the other phone too', () => assert.match(across('OTHER PHONE the name field has another name', { control: 2, does_step: 2 }), /needs a field/))
@@ -113,6 +113,14 @@ test('numbers agree in Hindi digits', () => {
   const r = request(at('OTHER PHONE has no such number button'))
   r.steps[1].controls = ["6 o'clock"]
   r.screen.controls[1].label = '०६ बजे'
-  assert.deepEqual(rescueProblems({ what: 'on_track', do: 'tap', control: 2, resume: 2, does_step: 2, say: 'x' }, r), [])
+  assert.deepEqual(rescueProblems({ what: 'on_track', do: 'tap', control: 2, resume: 2, does_step: 2, say: 'क' }, r), [])
 })
 test('an extra button on this phone completes no step', () => assert.match(across('OTHER PHONE asks where to save, which was not taught', { control: 1, does_step: 0 }), /extra button/))
+
+test('an English learner never hears Hindi', () => {
+  const r = cleanRescueRequest({ v: 1, ...rescues[0], locale: 'en' })
+  const a = tidyRescue({ what: 'wrong_place', do: 'tap', control: 4, resume: 1, say: "यह स्टॉपवॉच है। 'Timer' दबाइए।" }, r)
+  assert.equal(a.say, "That's okay. Press 'Timer'.")
+  assert.match(rescueProblems({ ...a, say: 'नमस्ते' }, r).join(), /must be in/)
+  assert.equal(tidyRescue({ do: 'tap', control: 4, say: "This is Stopwatch. Press 'टाइमर'." }, r).say, "This is Stopwatch. Press 'टाइमर'.")
+})

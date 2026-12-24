@@ -88,7 +88,8 @@ class ScreenReader(private val screenHeight: Int) {
             var here = inControl
             val tab = isTab(node)
             if (node.isEnabled && (node.isClickable || field || node.isCheckable || tab)) {
-                val name = label(node)
+                // Some phones put the state into the name, such as "SelectedBoil eggs". Then it would not match the same button unselected.
+                val name = label(node).let { if (node.isSelected || node.isChecked) STATE.replace(it, "") else it }
                 val filled = field && !node.isShowingHintText && !node.text.isNullOrEmpty()
                 if (filled && !node.isPassword) node.text.toString().trim().let { if (it.length >= 2) typed += it }
                 val id = shortId(node)
@@ -146,6 +147,7 @@ class ScreenReader(private val screenHeight: Int) {
     private fun shortId(node: AccessibilityNodeInfo) = node.viewIdResourceName?.substringAfter('/').orEmpty()
 
     private companion object {
+        val STATE = Regex("^(Selected|Checked|चुना गया|चयनित)[,.:]?\\s*(?=.)", RegexOption.IGNORE_CASE)
         /** Such as "5,JKL" on a dial pad. */
         val DIAL_KEY = Regex("[0-9*#](,[A-Z +]*)?")
         val LISTS = listOf("RecyclerView", "ListView", "GridView")

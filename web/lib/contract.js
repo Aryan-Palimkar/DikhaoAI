@@ -124,7 +124,7 @@ const order = (id) => Number(String(id).slice(1))
 export function lessonProblems(draft, events, locales) {
   const out = []
   const byId = new Map(events.map((e) => [e.id, e]))
-  const written = (t, where) => { for (const l of locales) if (!t?.[l]?.trim() || t[l].length > 240) out.push(`${where} is missing or too long in ${l}`) }
+  const written = (t, where) => { for (const l of locales) if (!t?.[l]?.trim() || t[l].length > 240) out.push(`${where} is missing or too long in ${l}`); else if (!inLanguage(t[l], l)) out.push(`${where} for ${l} is in another language`) }
   if (draft?.status === 'clarify' || draft?.status === 'unsupported') { written(draft.question, 'question'); return out }
   if (draft?.status !== 'ready') return ['unknown status']
 
@@ -221,6 +221,13 @@ const RISKY = /\b(pay|buy|purchase|subscribe|send|transfer|uninstall|erase|reset
 
 const BLAME = /गलत|ग़लत|गलती|चूक|\b(wrong|mistake|incorrect)\b/i
 
+/** True when the words are in the learner's language. Button names keep their own script, so they are left out. */
+export function inLanguage(text, locale) {
+  const own = String(text).replace(/['‘"“][^'’"”]*['’"”]/g, '')
+  const devanagari = /[\u0900-\u097f]/.test(own)
+  return locale === 'en' ? !devanagari : devanagari
+}
+
 const KIND = {
   hi: (name) => `कोई बात नहीं। ${name ? `'${name}' दबाइए।` : 'एक बार पीछे जाइए।'}`,
   en: (name) => `That's okay. ${name ? `Press '${name}'.` : 'Go back once.'}`,
@@ -230,8 +237,8 @@ const KIND = {
 /** A right answer in unkind words is still right. Keep what to do and change the words, instead of making the learner wait for another. */
 export function tidyRescue(answer, request) {
   const control = request.screen.controls[answer?.control - 1]
-  if (BLAME.test(answer?.say) && (answer.do === 'go_back' || (answer.do === 'tap' && control && !control.label.startsWith('['))))
-    answer.say = KIND[request.locale](answer.do === 'tap' ? control.label : '')
+  if ((BLAME.test(answer?.say) || !inLanguage(answer?.say, request.locale)) && (answer.do === 'go_back' || (['tap', 'type'].includes(answer.do) && control && !control.label.startsWith('['))))
+    answer.say = KIND[request.locale](answer.do === 'go_back' ? '' : control.label)
   // Pressing a taught button means being at its step, whatever number the AI gave.
   const taught = control && request.steps.filter((s) => s.controls.includes(control.label)).sort((a, b) => Math.abs(a.step - request.current) - Math.abs(b.step - request.current))[0]
   if (taught) answer.resume = taught.step
@@ -282,6 +289,7 @@ export function rescueProblems(answer, request) {
   const out = request.other_phone ? matchProblems(answer ?? {}, request) : []
   const { controls } = request.screen
   if (!answer?.say?.trim() || answer.say.length > 260) out.push('say is missing or too long')
+  if (answer?.say && !inLanguage(answer.say, request.locale)) out.push(`say must be in ${LOCALES[request.locale]}`)
   if (BLAME.test(answer?.say)) out.push('say blames the learner; describe where they are instead')
   if (answer?.what === 'finished' && !request.practised) out.push('they have not done the steps yet, so the result on the screen is an old one; find the control that starts the task again')
   if (!whole(answer?.resume, 1, request.steps.length)) out.push('resume is not a step')

@@ -36,9 +36,10 @@ Following the taught path, finding buttons, drawing the circle and speaking are 
 |---|---|
 | Record, AI lesson, review, guided practice, AI rescue | Works on an Android 15 emulator: saving a contact, setting a timer, setting an alarm, making text bigger, taking a photo (recording only) and calling a number |
 | Try alone, and practice without the AI | Timer task finished on the emulator with the AI switched off |
-| Hindi and English app | Built. Only Hindi has been tried. |
+| Hindi and English app | Hindi tried on the emulator, English on the real phone |
 | Lesson sent to a phone in another language | Works on the emulator: contact and alarm taught in English, then done in the Hindi versions of the apps |
-| Real phones, other brands, a phone set to Hindi | Not tested |
+| A real phone | Works on a OnePlus Nord CE6 (Android 16) with OnePlus's own Clock: taught, practised with a wrong turn, finished |
+| Samsung, Xiaomi and other brands, a phone set to Hindi, WhatsApp | Not tested |
 | Hosted AI server and public demo | Not built |
 
 Nothing is mocked. The contacts used in testing are made up.
