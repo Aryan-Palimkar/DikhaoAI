@@ -10,124 +10,170 @@ import android.os.SystemClock
 import android.util.Log
 import android.view.Display
 import android.view.MotionEvent
+import android.view.accessibility.AccessibilityManager
 import androidx.annotation.RequiresApi
 import `in`.dikhao.app.BuildConfig
 import java.util.concurrent.Executors
 import kotlin.math.hypot
 
 /**
- * Tells of every touch while someone teaches. The touch itself always goes on to the app at once.
- *
- * From Android 13 the phone also says where it was. That needs the mode made for screen readers, in which keyboards do not take plain taps, so it
- * is off while a keyboard is open, and at all times when nobody is teaching. Older phones, and touches in between, come without a place.
+ * Counts touches only in the chosen app during a demonstration. Newer phones can also
+ * tell us the position. The original gesture belongs to Android. Never replay it.
  */
-class Touches(private val service: AccessibilityService, private val overlay: Overlay, private val told: (Touch?) -> Unit, private val tooLate: (Touch) -> Unit) {
+class Touches(
+    private val service: AccessibilityService,
+    private val overlay: Overlay,
+    private val told: (Touch?) -> Unit,
+    private val missedTap: () -> Unit,
+) {
     class Touch(val x: Int, val y: Int, val at: Long)
 
     private val main = Handler(Looper.getMainLooper())
-    /** Its own thread, so that a busy moment here never holds up the finger. */
-    private val quick by lazy { Executors.newSingleThreadExecutor() }
+    private val quick = Executors.newSingleThreadExecutor()
     private var running = false
     private var exact = false
     private var keyboard = false
-    /** When a finger last came down. */
+    private var failed = false
+    private var quiet = false
+    private var consecutive = 0
+    private var missed = 0
+    @Volatile private var generation = 0
     @Volatile private var downAt = 0L
-    /** When a touch was last told with its place. The dot in [Overlay.feel] is about to tell of the same one. */
     @Volatile private var placedAt = 0L
-    private var last: Touch? = null
+    @Volatile private var passedAt = 0L
+    private var unregister: (() -> Unit)? = null
 
     fun start() {
         if (running) return
         running = true
-        overlay.feel { downAt = SystemClock.uptimeMillis(); if (downAt - placedAt < 250) placedAt = 0L else told(null) }
-        whenQuiet(3)
+        downAt = 0L
+        placedAt = 0L
+        passedAt = 0L
+        missed = 0
+        val mine = ++generation
+        // Before position reporting is ready, Android and the app still receive normal taps.
+        overlay.feel { at ->
+            if (running && mine == generation) {
+                downAt = SystemClock.uptimeMillis()
+                if (placedAt != at) told(null)
+            }
+        }
+        if (Build.VERSION.SDK_INT < 33 || failed ||
+            service.getSystemService(AccessibilityManager::class.java).isTouchExplorationEnabled) return
+        consecutive = 0
+        whenQuiet()
     }
 
     fun stop() {
         if (!running) return
-        running = false; keyboard = false; quiet = false
-        main.removeCallbacks(settling)
-        exact(false); overlay.unfeel()
+        running = false
+        generation++
+        keyboard = false
+        quiet = false
+        main.removeCallbacksAndMessages(null)
+        exact(false)
+        overlay.unfeel()
     }
 
-    fun keyboard(open: Boolean) { keyboard = open; if (running) settle() }
-
-    /**
-     * Android hands us each touch on the main thread. Just after teaching starts, that thread is busy drawing our buttons, and a touch would reach the
-     * app late or never. So take part only once the thread has answered at once, [times] in a row. Until then touches go straight to the app.
-     */
-    private fun whenQuiet(times: Int) {
-        if (times == 0) { quiet = true; return settle() }
-        val due = SystemClock.uptimeMillis() + 60
-        main.postAtTime({ if (running && !quiet) whenQuiet(if (SystemClock.uptimeMillis() - due < 40) times - 1 else 3) }, due)
+    fun close() {
+        stop()
+        quick.shutdown()
     }
-    private var quiet = false
 
-    /** Changing the mode under a finger would cancel its touch, so wait until it is surely gone. */
+    fun keyboard(open: Boolean) {
+        if (keyboard == open) return
+        keyboard = open
+        if (running) settle()
+    }
+
+    // Wait through the first draw and any launch stalls. Do not change mode under a finger.
+    private fun whenQuiet() {
+        val due = SystemClock.uptimeMillis() + 80
+        main.postAtTime({
+            if (!running) return@postAtTime
+            consecutive = if (SystemClock.uptimeMillis() - due < 35) consecutive + 1 else 0
+            if (consecutive < 4) whenQuiet() else {
+                quiet = true
+                settle()
+            }
+        }, due)
+    }
+
+    private val settling = Runnable { settle() }
     private fun settle() {
         main.removeCallbacks(settling)
         if (!running || !quiet || exact == !keyboard) return
         val left = 350 - (SystemClock.uptimeMillis() - downAt)
         if (left > 0) main.postDelayed(settling, left) else exact(!keyboard)
     }
-    private val settling = Runnable { settle() }
 
     private fun exact(on: Boolean) {
-        if (on == exact || Build.VERSION.SDK_INT < 33 || on && failed) return
-        exact = on
+        if (Build.VERSION.SDK_INT < 33 || exact == on || on && failed) return
         val flag = AccessibilityServiceInfo.FLAG_REQUEST_TOUCH_EXPLORATION_MODE
-        runCatching {
-            val c = service.getTouchInteractionController(Display.DEFAULT_DISPLAY)
-            // In this order: a listener that comes before the mode is forgotten, and then nobody passes the touches on.
+        exact = on
+        // Disable the mode before releasing the callback, including a failed registration.
+        val changed = runCatching {
             service.serviceInfo = service.serviceInfo.apply { flags = if (on) flags or flag else flags and flag.inv() }
-            if (on) c.registerCallback(quick, listener) else c.unregisterCallback(listener)
-        }.onFailure { if (on) giveUp("could not start: ${it.message}") }
+            if (on) register(generation)
+        }
+        if (!on) {
+            runCatching { unregister?.invoke() }
+            unregister = null
+        } else if (changed.isFailure) giveUp()
     }
 
-    /** The mode did not work on this phone. A touch that reaches nobody must not happen twice, so it stays off until Dikhao is started again. */
-    private var failed = false
-    private fun giveUp(why: String) {
-        Log.w("DIKHAO", "touches without a place from now on: $why")
+    private fun giveUp() {
         failed = true
         exact(false)
+        if (BuildConfig.DEBUG) Log.w("DIKHAO", "Using ordinary app events for this recording")
     }
 
-    /**
-     * The phone says that a finger is on the screen. While the mode is on, that touch must have come to us and been passed on at once.
-     * If not, the phone is treating the finger as a screen reader's, and the app does not feel it.
-     */
     fun fingerDown(at: Long) {
+        if (!running) return
+        downAt = SystemClock.uptimeMillis()
         if (!exact) return
         main.postDelayed({
-            if (!exact || passedAt >= at - 200) return@postDelayed
-            if (missed++ > 0) return@postDelayed giveUp("touches did not reach us")
-            // Once can be bad timing. Ask to be told again.
-            Log.w("DIKHAO", "a touch did not reach us")
-            exact(false); main.postDelayed(settling, 300)
+            if (!running || !exact || passedAt >= at - 200) return@postDelayed
+            if (missed++ > 0) giveUp() else {
+                exact(false)
+                main.postDelayed(settling, 350)
+            }
+            missedTap()
         }, 250)
     }
-    private var missed = 0
-    @Volatile private var passedAt = 0L
 
-    private val listener by lazy @RequiresApi(33) {
-        object : TouchInteractionController.Callback {
+    @RequiresApi(33)
+    private fun register(mine: Int) {
+        val controller = service.getTouchInteractionController(Display.DEFAULT_DISPLAY)
+        val listener = object : TouchInteractionController.Callback {
+            private var last: Touch? = null
             override fun onMotionEvent(e: MotionEvent) {
+                if (mine != generation) return
                 val before = last
-                // When a touch is passed on, its end is never told here. So this one was over before that: a quick tap while the phone was busy.
-                if (e.actionMasked == MotionEvent.ACTION_UP && before != null && e.eventTime - before.at < 700 && hypot(e.rawX - before.x, e.rawY - before.y) < 24 * service.resources.displayMetrics.density) {
+                // A delegated stream no longer sends us UP. If delegation was too late,
+                // the user decides whether to retry. Never click whatever is there now.
+                if (e.actionMasked == MotionEvent.ACTION_UP && before != null &&
+                    e.eventTime - before.at in 0..700 && hypot(e.rawX - before.x, e.rawY - before.y) < 24 * service.resources.displayMetrics.density) {
                     last = null
-                    main.post { if (running) tooLate(before) }
+                    main.post { if (mine == generation && exact) { giveUp(); missedTap() } }
                 }
                 if (e.actionMasked != MotionEvent.ACTION_DOWN) return
                 val touch = Touch(e.rawX.toInt(), e.rawY.toInt(), e.eventTime)
                 last = touch
-                placedAt = SystemClock.uptimeMillis(); downAt = placedAt
-                // First of all pass it on. From here the app gets the whole movement, as if nobody had listened.
-                runCatching { service.getTouchInteractionController(Display.DEFAULT_DISPLAY).requestDelegating() }
-                    .onSuccess { passedAt = SystemClock.uptimeMillis(); if (BuildConfig.DEBUG) Log.i("DIKHAO", "touch passed on after ${passedAt - e.eventTime}ms") }.onFailure { e -> main.post { giveUp("a touch was not passed on: ${e.message}") } }
-                main.post { if (running && !overlay.holds(touch.x, touch.y)) told(touch) }
+                placedAt = e.downTime
+                downAt = SystemClock.uptimeMillis()
+                runCatching { controller.requestDelegating() }
+                    .onSuccess {
+                        passedAt = SystemClock.uptimeMillis()
+                        if (BuildConfig.DEBUG) Log.i("DIKHAO", "touch passed on after ${passedAt - touch.at}ms")
+                    }
+                    .onFailure { main.post { if (mine == generation && exact) { giveUp(); missedTap() } } }
+                main.post { if (mine == generation && !overlay.holds(touch.x, touch.y)) told(touch) }
             }
+
             override fun onStateChanged(state: Int) {}
         }
+        unregister = { controller.unregisterCallback(listener) }
+        controller.registerCallback(quick, listener)
     }
 }

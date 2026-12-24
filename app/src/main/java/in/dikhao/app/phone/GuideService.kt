@@ -66,7 +66,7 @@ class GuideService : AccessibilityService() {
     }
 
     override fun onServiceConnected() {
-        overlay = Overlay(this); touches = Touches(this, overlay, ::touched, ::finishTap); voice = Voice(this); reader = ScreenReader { resources.displayMetrics.heightPixels }
+        overlay = Overlay(this); touches = Touches(this, overlay, ::touched, ::missedTap); voice = Voice(this); reader = ScreenReader { resources.displayMetrics.heightPixels }
         registerReceiver(screenOff, IntentFilter(Intent.ACTION_SCREEN_OFF))
         running = this
         Dikhao.start(this)
@@ -105,10 +105,10 @@ class GuideService : AccessibilityService() {
         lookIn(120)
     }
 
-    /** The teacher's tap was too short to be passed on, so it is completed for them. Only while teaching: nobody ever taps for the learner. */
-    private fun finishTap(touch: Touches.Touch) {
-        val s = session as? Teaching ?: return
-        if (!overlay.press(touch.x, touch.y) && !paused) s.desk.finishTap(touch)
+    private fun missedTap() {
+        if (session !is Teaching || paused || screen == null) return
+        val text = t("अगर कुछ नहीं बदला, तो फिर से दबाइए।", "If nothing changed, tap again.")
+        android.widget.Toast.makeText(this, text, android.widget.Toast.LENGTH_SHORT).show()
     }
 
     fun practise(lesson: Lesson, alone: Boolean) {
@@ -181,6 +181,7 @@ class GuideService : AccessibilityService() {
         if (paused) return
         if (completing) { end(); return }
         paused = true
+        if (s is Teaching) s.desk.pause()
         touches.stop()
         generation++
         if (s is Learning) { s.guide.interrupt(); s.hints.moved() }
@@ -193,6 +194,7 @@ class GuideService : AccessibilityService() {
         overlay.buttons(listOf(
             Overlay.Button("▶", t("फिर शुरू करें", "Resume"), Overlay.TEAL) {
                 if (session === s) {
+                    if (s is Teaching) s.desk.resume()
                     paused = false
                     entered = false
                     overlay.hide(keepCovers = true)
@@ -227,7 +229,7 @@ class GuideService : AccessibilityService() {
         if (intent == null || runCatching { startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)) }.isFailure) {
             end(); Dikhao.missingApp(); return
         }
-        lookIn(400)
+        lookIn(if (new is Teaching) 60 else 400)
     }
 
     private fun end() {
@@ -258,7 +260,13 @@ class GuideService : AccessibilityService() {
     override fun onAccessibilityEvent(event: AccessibilityEvent) {
         if (event.eventType == AccessibilityEvent.TYPE_TOUCH_INTERACTION_START) return touches.fingerDown(event.eventTime)
         // At once, so that the first key is not lost.
-        if (event.eventType == AccessibilityEvent.TYPE_WINDOWS_CHANGED) { if (session is Teaching && !paused) touches.keyboard(windows.any { it.type == AccessibilityWindowInfo.TYPE_INPUT_METHOD }); return }
+        if (event.eventType == AccessibilityEvent.TYPE_WINDOWS_CHANGED) {
+            val teacher = session as? Teaching ?: return
+            if (paused) return
+            if (entered) touches.keyboard(windows.any { it.type == AccessibilityWindowInfo.TYPE_INPUT_METHOD })
+            teacher.desk.look()
+            return
+        }
         val s = session ?: return
         val from = event.packageName?.toString() ?: return
         if (completing) {
@@ -266,7 +274,12 @@ class GuideService : AccessibilityService() {
                 rootInActiveWindow?.packageName?.toString() != s.app) end()
             return
         }
-        if (s is Teaching && !paused) { s.desk.event(event); lookIn(120); return }
+        if (s is Teaching && !paused) {
+            if (event.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) s.desk.look()
+            s.desk.event(event)
+            lookIn(120)
+            return
+        }
         if (paused || !entered || screen == null || event.isPassword) { lookIn(120); return }
         if (from == s.app || from in AppWords.CHOOSERS) when (event.eventType) {
             AccessibilityEvent.TYPE_VIEW_CLICKED -> reader.target(event, screen)?.let { target ->
@@ -441,6 +454,7 @@ class GuideService : AccessibilityService() {
     /** Android's own question, such as "Allow access to photos?". It is not read and no answer is suggested. The lesson carries on after it. */
     private fun phoneAsks(s: Session) {
         awaySince = null
+        if (s is Teaching) touches.stop()
         if (screen != null) { screen = null; overlay.hide(); voice.stop(); if (s is Learning) { s.guide.interrupt(); s.hints.moved() } }
         if (s !is Learning) return
         val text = t("फ़ोन आपसे कुछ पूछ रहा है। पढ़कर खुद चुनिए, या घर में किसी से पूछ लीजिए।", "Your phone is asking you something. Read it and choose, or ask someone at home.")
@@ -452,6 +466,7 @@ class GuideService : AccessibilityService() {
         val since = awaySince ?: clock.also { awaySince = it }
         // A brief gap between two windows can have no root. Suppress all output immediately.
         if (entered) {
+            if (s is Teaching) touches.stop()
             overlay.hide(); voice.stop(); said = ""
             // Turning the phone redraws the app, which takes longer.
             if (clock - since >= 1500 || somethingElse) pause(s)
@@ -477,7 +492,7 @@ class GuideService : AccessibilityService() {
     override fun onDestroy() {
         running = null
         Dikhao.connected = false
-        if (::overlay.isInitialized) { unregisterReceiver(screenOff); end(); voice.close() }
+        if (::overlay.isInitialized) { unregisterReceiver(screenOff); end(); touches.close(); voice.close() }
         super.onDestroy()
     }
 

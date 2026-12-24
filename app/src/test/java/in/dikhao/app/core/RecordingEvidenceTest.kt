@@ -65,6 +65,37 @@ class RecordingEvidenceTest {
         assertTrue(actions(r).none { it.first == "tap" && it.second == "4" })
     }
 
+    @Test fun earlyTabClickGoesBetweenTheScreensEvenIfTheAppReportsItLate() {
+        val r = Recorder(ClockTimer.APP, "Clock")
+        fun tabs(stopwatch: Boolean) = Screen(ClockTimer.APP, if (stopwatch) "Stopwatch" else "Timer", listOf(
+            Control("Timer", "timer", Role.TAB, on = !stopwatch),
+            Control("Stopwatch", "watch", Role.TAB, on = stopwatch),
+            Control("Start", "fab"),
+        ))
+        r.onScreen(tabs(false), 100)
+        r.onScreen(tabs(true), 310)
+        r.onTap(Target.of(tabs(false).controls[1], tabs(false)), 300)
+        r.onScreen(tabs(true), 510)
+        r.close()
+        assertEquals(listOf("Timer", "Stopwatch", "Stopwatch"),
+            r.request(listOf("en")).getJSONArray("events").objects().map { it.optString("title", it.optString("label")) })
+    }
+
+    @Test fun lateEventForALongerListDoesNotStealAnEarlierPress() {
+        val r = Recorder("settings", "Settings")
+        val first = list(0, "expanded")
+        val last = list(5, "collapsed")
+        r.onScreen(first, 10)
+        r.onScroll(950)
+        r.onScreen(last, 1030)
+        r.onTap(Target.of(last.controls.last(), last), 1090)
+        r.onScreen(Screen("settings", "Detail", listOf(Control("Back"))), 1630)
+        r.close()
+        val events = r.request(listOf("en")).getJSONArray("events").objects()
+        assertEquals(listOf("Row l"), events.filter { it.optString("kind") == "tap" }.map { it.getString("label") })
+        assertEquals("collapsed", events.takeWhile { it.getString("kind") == "screen" }.last().getString("title"))
+    }
+
     @Test fun initialClickIsPreservedEvenWhenFirstSnapshotIsLate() {
         val r = Recorder("settings", "Settings")
         val first = list(0, "start")

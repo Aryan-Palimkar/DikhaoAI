@@ -451,7 +451,7 @@ private fun ChooseApp() {
     PageFrame {
         Big(t("किस ऐप में दिखाएँगे?", "Which app will you use?"))
         Panel {
-            Body(t("ऐप चुनते ही सिखाना शुरू होगा। पूरा होने पर ✓ दबाइए।", "Teaching starts when you choose an app. Press ✓ when done."))
+            Body(t("ऐप चुनिए। ✓ दिखने पर काम शुरू करें। पूरा होने पर ✓ दबाइए।", "Choose an app. When ✓ appears, show the task. Press ✓ when done."))
             Text(t("अभ्यास में काल्पनिक जानकारी इस्तेमाल करें। भेजने से पहले आप जाँच सकेंगे।", "Use made-up details. You can check the recording before sending."), style = MaterialTheme.typography.bodyMedium, color = Quiet)
         }
         for ((app, name) in apps) Row(

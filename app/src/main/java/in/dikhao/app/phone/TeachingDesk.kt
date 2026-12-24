@@ -45,7 +45,9 @@ class TeachingDesk(private val service: AccessibilityService, private val app: S
     private val metrics get() = service.resources.displayMetrics
     val reader = ScreenReader { metrics.heightPixels }
     private var page: Screen? = null
-    private var inside = false
+    @Volatile private var inside = false
+    @Volatile private var paused = false
+    @Volatile private var epoch = 0
     private var lost = false
     @Volatile private var asked = false
     @Volatile private var closed = false
@@ -53,39 +55,44 @@ class TeachingDesk(private val service: AccessibilityService, private val app: S
     private class Felt(val touch: Touches.Touch?, val at: Long, val clock: Long)
     private val felt = ConcurrentLinkedQueue<Felt>()
 
-    private fun news(n: News) = main.post { if (!closed) tell(n) }
+    private fun news(n: News) {
+        val mine = epoch
+        main.post { if (!closed && !paused && mine == epoch) tell(n) }
+    }
 
     fun look() {
-        if (asked || closed) return
+        if (asked || closed || paused) return
         asked = true
-        desk.post { asked = false; if (!closed) lookNow() }
+        desk.post { asked = false; if (!closed && !paused) lookNow() }
     }
 
     fun touched(touch: Touches.Touch?) {
-        felt += Felt(touch, touch?.at ?: SystemClock.uptimeMillis(), SystemClock.elapsedRealtime())
+        if (closed || paused) return
+        val now = SystemClock.uptimeMillis()
+        val at = touch?.at ?: now
+        felt += Felt(touch, at, SystemClock.elapsedRealtime() - (now - at).coerceIn(0, 10_000))
         // Before anything else that waits, because the page is about to change.
-        desk.postAtFrontOfQueue { if (!closed) settle(null) }
+        desk.postAtFrontOfQueue { if (!closed && !paused) settle(null) }
     }
 
-    /** Presses what is under the finger, unless something else has come there in the meantime. */
-    fun finishTap(t: Touches.Touch) = desk.post {
-        val meant = page?.let { controlAt(it, t.x, t.y) }
-        if (closed || meant == null || SystemClock.uptimeMillis() - t.at > 2500) return@post
-        val node = service.windows.filter { it.type == AccessibilityWindowInfo.TYPE_APPLICATION }.sortedByDescending { it.layer }.firstNotNullOfOrNull { w -> w.root?.takeIf { it.packageName == app }?.let { at(it, t.x, t.y) } } ?: return@post
-        val r = Rect().also { node.getBoundsInScreen(it) }
-        if (r.left <= meant.right && r.right >= meant.left && r.top <= meant.bottom && r.bottom >= meant.top && !node.isPassword) node.performAction(AccessibilityNodeInfo.ACTION_CLICK)
+    /** A paused demonstration must not process any queued observations. */
+    fun pause() {
+        paused = true
+        epoch++
+        desk.removeCallbacksAndMessages(null)
+        asked = false
+        felt.clear()
     }
 
-    private fun at(n: AccessibilityNodeInfo, x: Int, y: Int): AccessibilityNodeInfo? {
-        if (!n.isVisibleToUser || !Rect().also { n.getBoundsInScreen(it) }.contains(x, y)) return null
-        for (i in n.childCount - 1 downTo 0) n.getChild(i)?.let { at(it, x, y) }?.let { return it }
-        return n.takeIf { it.isClickable && it.isEnabled }
-    }
+    fun resume() { paused = false }
 
     fun event(e: AccessibilityEvent) {
+        if (closed || paused || e.isPassword) return
+        val from = e.packageName?.toString() ?: return
+        if (from != app && (!inside || from !in AppWords.CHOOSERS)) return
         if (e.eventType != AccessibilityEvent.TYPE_VIEW_CLICKED && e.eventType != AccessibilityEvent.TYPE_VIEW_SCROLLED && e.eventType != AccessibilityEvent.TYPE_VIEW_TEXT_CHANGED) return
         @Suppress("DEPRECATION") val copy = AccessibilityEvent.obtain(e)
-        desk.post { if (!closed) report(copy) }
+        desk.post { if (!closed && !paused) report(copy) }
     }
 
     /** One last look, and then [done] on the main thread. */
@@ -95,7 +102,7 @@ class TeachingDesk(private val service: AccessibilityService, private val app: S
         main.post { if (!closed) done() }
     }
 
-    fun close() { closed = true; desk.removeCallbacksAndMessages(null); thread.quitSafely() }
+    fun close() { closed = true; pause(); thread.quitSafely() }
 
     private fun lookNow() {
         if (!service.getSystemService(PowerManager::class.java).isInteractive || service.getSystemService(KeyguardManager::class.java).isKeyguardLocked) { news(News.Private); return }
@@ -111,6 +118,7 @@ class TeachingDesk(private val service: AccessibilityService, private val app: S
         if (front in DIALOGS) { news(News.Asks); return }
         if (front != app && (!inside || front !in AppWords.CHOOSERS) || Private.isBlocked(front)) { news(News.Away(false)); return }
         val now = read(root)
+        if (closed || paused) return
         if (reader.sawPassword) { news(News.Private); return }
         inside = true
         settle(now)
@@ -155,8 +163,12 @@ class TeachingDesk(private val service: AccessibilityService, private val app: S
 
     private fun report(e: AccessibilityEvent) {
         val from = e.packageName?.toString() ?: return
-        val on = page ?: return
         if (e.isPassword || from != app && from !in AppWords.CHOOSERS) return
+        // A click can arrive before the first scheduled snapshot on a cold launch.
+        // Confirm the foreground app and its privacy state before accepting that event.
+        if (!inside && from == app && e.eventType == AccessibilityEvent.TYPE_VIEW_CLICKED) lookNow()
+        if (!inside || paused || closed || reader.sawPassword) return
+        val on = page ?: return
         // When it happened, not when it got its turn here, which can be a second later.
         val clock = SystemClock.elapsedRealtime() - (SystemClock.uptimeMillis() - e.eventTime).coerceIn(0, 10_000)
         when (e.eventType) {

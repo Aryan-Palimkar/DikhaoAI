@@ -54,26 +54,17 @@ class Overlay(private val service: AccessibilityService) {
      * One see-through dot that Android tells of every touch elsewhere on the screen. It does not take the touch, and is not told where it was:
      * other apps' touches arrive as 0, 0, and only those on our own buttons have a place.
      */
-    fun feel(touched: () -> Unit) {
+    fun feel(touched: (Long) -> Unit) {
         if (feeler != null) return
         feeler = View(service).also { v ->
             v.importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
-            v.setOnTouchListener { _, e -> if (e.action == MotionEvent.ACTION_OUTSIDE && e.rawX == 0f && e.rawY == 0f) touched(); false }
+            v.setOnTouchListener { _, e -> if (e.action == MotionEvent.ACTION_OUTSIDE && e.rawX == 0f && e.rawY == 0f) touched(e.downTime); false }
             windows.addView(v, window(1, 1, LayoutParams.FLAG_NOT_TOUCH_MODAL or LayoutParams.FLAG_WATCH_OUTSIDE_TOUCH).apply { gravity = Gravity.TOP or Gravity.LEFT })
         }
     }
 
     /** Whether this place is on one of our own buttons. */
     fun holds(x: Int, y: Int) = bar?.let { x >= barPlace.x && x <= barPlace.x + it.width && y >= barPlace.y && y <= barPlace.y + it.height } == true
-
-    /** Presses our own button at this place, for a tap that could not reach it. */
-    fun press(x: Int, y: Int): Boolean {
-        val b = bar ?: return false
-        for (i in 0 until b.childCount) b.getChildAt(i).let { v ->
-            if (x - barPlace.x in v.left..v.right && y - barPlace.y in v.top..v.bottom) return v.performClick()
-        }
-        return false
-    }
 
     fun unfeel() { feeler?.let(windows::removeView); feeler = null }
 

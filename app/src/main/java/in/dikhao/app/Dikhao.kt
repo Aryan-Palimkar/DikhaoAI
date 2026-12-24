@@ -87,6 +87,7 @@ object Dikhao {
     fun start(c: Context) {
         if (::context.isInitialized) return
         context = c.applicationContext
+        clearDraft()
         folder = File(context.filesDir, "lessons").apply { mkdirs() }
         speakAloud = context.getSharedPreferences("dikhao", 0).getBoolean("speak", true)
         slowSpeech = context.getSharedPreferences("dikhao", 0).getBoolean("slowSpeech", false)
@@ -103,9 +104,15 @@ object Dikhao {
 
     fun t(hindi: String, english: String) = if (language == "hi") hindi else english
 
+    private fun clearDraft() {
+        recording = null
+        asking = null
+        if (BuildConfig.DEBUG) runCatching { File(context.filesDir, "last-recording.json").delete() }
+    }
+
     fun teach(app: String) {
         val service = GuideService.running ?: return run { page = Page.Access(Page.ChooseApp) }
-        recording = null
+        clearDraft()
         val name = runCatching { context.packageManager.let { it.getApplicationLabel(it.getApplicationInfo(app, 0)).toString() } }.getOrNull()
         if (name == null || context.packageManager.getLaunchIntentForPackage(app) == null) return missingApp()
         service.teach(app, name)
@@ -163,7 +170,7 @@ object Dikhao {
         Ai.lesson(request) { answer ->
             if (mine != asked || page != Page.Thinking) return@lesson
             val draft = answer?.let { runCatching { recorder.lessonFrom(it, UUID.randomUUID().toString()) }.getOrNull() }
-            if (draft != null) recording = null
+            if (draft != null) clearDraft()
             page = when (draft) {
                 is Recorder.Draft.Ready -> Page.Review(draft.lesson, readable(request),
                     List(answer!!.getJSONArray("steps").length()) { i ->
@@ -180,7 +187,7 @@ object Dikhao {
 
     fun open(file: Uri) {
         asked++
-        recording = null
+        clearDraft()
         cancelOpen?.invoke()
         if (page == Page.Language) afterLanguage = Page.Opening else page = Page.Opening
         cancelOpen = OtherPhones.open(context, file) { result ->
@@ -215,8 +222,7 @@ object Dikhao {
         cancelOpen = null
         afterLanguage = Page.Home
         asked++
-        recording = null
-        asking = null
+        clearDraft()
         page = ((page as? Page.Access)?.then as? Page.Ready) ?: Page.Home
     }
 

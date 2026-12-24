@@ -136,11 +136,16 @@ class Recorder(private val app: String, private val appName: String) {
         lastLook?.let { roll(it, screen); flow = minOf(flow, likeness(pageOf(it), screen) ?: alike(it.labels, screen.labels)) }
         lastLook = screen
         if (feels) return follow(screen, now)
-        val scrolled = scrolledAt >= 0 && events.lastOrNull().let { it is Event.Seen && it.at <= scrolledAt && it.screen.title == screen.title && (it.screen.labels intersect screen.labels).isNotEmpty() }
+        val scrolled = scrolledAt >= 0 && events.lastOrNull().let {
+            it is Event.Seen && it.at <= scrolledAt && (movedBy(it.screen, screen) != null ||
+                it.screen.title == screen.title && (it.screen.labels intersect screen.labels).isNotEmpty())
+        }
         val last = events.lastOrNull()
         val before = events.filterIsInstance<Event.Seen>().lastOrNull()?.screen
         when {
             before == null -> events += Event.Seen(screen, now)
+            // A fast tab switch is meaningful even while the opening screen is still populating.
+            last is Event.Seen && selectedTabChanged(before, screen) -> events += Event.Seen(screen, now)
             last is Event.Seen && (unchanged(last.screen, screen) || now - last.at < 700 && last.screen.controls.size <= screen.controls.size) -> events[events.lastIndex] = last.copy(screen = screen)
             last is Event.Seen && now - last.at >= 1000 && !scrolled && changedByAPress(last.screen, screen) -> { events += Event.Missed(); events += Event.Seen(screen, now) }
             !unchanged(before, screen) || (last !is Event.Seen && before.texts != screen.texts) -> events += Event.Seen(screen, now)
@@ -163,6 +168,12 @@ class Recorder(private val app: String, private val appName: String) {
     private fun changedByAPress(old: Screen, new: Screen): Boolean =
         old.controls.size >= 3 && !new.labels.containsAll(old.labels) && (alike(old.labels, new.labels) < 0.8 || old.chosen != new.chosen)
 
+    private fun selectedTabChanged(from: Screen, to: Screen): Boolean {
+        val tab = to.controls.singleOrNull { it.role == Role.TAB && it.on } ?: return false
+        return from.controls.any { it.role == Role.TAB && it.on } &&
+            from.controls.any { it.role == Role.TAB && !it.on && it.label == tab.label }
+    }
+
     private var scrolledAt = -1L
     fun onScroll(now: Long) {
         scrolledAt = now
@@ -182,15 +193,37 @@ class Recorder(private val app: String, private val appName: String) {
             // The report belongs to a touch, however late it comes: to the last one made where this button was.
             val open = events.indices.filter { (events[it] as? Event.Missed)?.open == true }
             val i = open.lastOrNull { n -> before(n)?.let { target.find(it) } != null } ?: open.lastOrNull()
-            if (i != null) events[i] = Event.Tap(target)
+            if (i != null) {
+                events[i] = Event.Tap(target)
+                if (i == events.lastIndex) orderClick(target, now)
+            }
             // One touch can be reported twice, by a row and by something inside it. Without any touch it came from a keyboard or another helper.
             else if (now - touchedAt >= 1000) events += Event.Tap(target)
             return
         }
         // Some screens open just before Android reports the press that opened them.
         val seen = events.lastOrNull() as? Event.Seen
-        if (events.getOrNull(events.lastIndex - 1) is Event.Missed && seen != null && now - seen.at < 700) events[events.lastIndex - 1] = Event.Tap(target)
-        else events += Event.Tap(target)
+        if (events.getOrNull(events.lastIndex - 1) is Event.Missed && seen != null && now - seen.at in -700..700) {
+            events[events.lastIndex - 1] = Event.Tap(target)
+        } else {
+            events += Event.Tap(target)
+            orderClick(target, now)
+        }
+    }
+
+    /** A launch click may arrive after the page it opened. Reorder only with evidence
+     * from both sides of the transition, never just because a second screen was read. */
+    private fun orderClick(target: Target, now: Long) {
+        val i = events.lastIndex
+        val after = events.getOrNull(i - 1) as? Event.Seen ?: return
+        val before = events.getOrNull(i - 2) as? Event.Seen ?: return
+        if (now - after.at !in -700..700 || before.screen.app != after.screen.app) return
+        val original = target.find(before.screen) ?: return
+        val visible = target.find(after.screen)
+        val selected = original.role == Role.TAB && !original.on && visible?.on == true
+        if (!selected && (visible != null || now > after.at || scrolledAt >= before.at)) return
+        events[i - 1] = Event.Tap(Target.of(original, before.screen))
+        events[i] = after
     }
 
     fun onType(target: Target) {
