@@ -7,7 +7,7 @@ Show me once. Let me try. Help me when I get stuck.
 
 ## How it works
 
-1. **Show.** A family member does a task once in the real app. No special steps, and slips are fine. If the app does not say which button was pressed, Dikhao asks them.
+1. **Show.** A family member does a task once in the real app. No special steps, and slips are fine. Dikhao notes which button was touched. If it cannot tell, it asks them.
 2. **AI learns it.** The AI works out the goal and the steps that mattered, and leaves the slips out.
 3. **Check.** The family member sees each step and why it is there, then approves it.
 4. **Practise.** Dikhao circles the next button on the live screen and speaks in Hindi or English.
@@ -44,7 +44,8 @@ Following the taught path, finding buttons, drawing the circle and speaking are 
 | Lesson sent to a phone in another language | Works on the emulator: contact and alarm taught in English, then done in the Hindi versions of the apps |
 | A real phone | Works on a OnePlus Nord CE6 (Android 16) with OnePlus's own Clock: taught, practised with a wrong turn, finished |
 | Send a photo to one person | Works in our own sample chat app: a wrong chat and a second person were both blocked, and the send button stayed covered through a pause. Not yet tried in WhatsApp. |
-| Gmail, Instagram and similar apps | Everyday button names are now understood. The AI made correct lessons from made-up recordings of both. Instagram does not report every press, so earlier lessons lost steps. Dikhao now counts every touch and asks about the unknown ones. This kept all presses in our sample chat app, which reported only 1 of 5. It is not yet tried again in Instagram, and Gmail is not tried yet. |
+| Gmail, Instagram and similar apps | Everyday button names are now understood. The AI made correct lessons from made-up recordings of both. Instagram does not report every press, so earlier lessons lost steps. It is not yet tried again with the new recording below, and Gmail is not tried yet. |
+| Recording by the place of the touch (Android 13 and newer) | On the emulator, Contacts, Clock and our sample chat app were recorded without a missing step or a question. Known problems: a touch right after an app opens can be lost, and a scroll in Settings was once taken for a press. Practising a lesson recorded this way, and a real phone, are not tried yet. |
 | Samsung, Xiaomi and other brands, a phone set to Hindi, WhatsApp | Not tested |
 | Wrong presses | Tried on the emulator in Contacts and Clock: wrong tab, wrong person, menu, wrong box, saving an empty form, wrong number, a list opened over the form, closing the form halfway, Home, and turning the phone |
 | Demo video | [1:49, silent](web/public/dikhao.mp4): a real recording of the app and the live AI on the emulator, partly sped up |
@@ -76,7 +77,7 @@ Needs Java 17+, Node 22+, the Android SDK (platform 36, build tools 36.0.0) and 
 
 ## Privacy
 
-- Dikhao looks only while someone is teaching or learning, and only at that app. While teaching, Android also tells it when the screen is touched, but not where. Banking and payment apps are left out.
+- Dikhao looks only while someone is teaching or learning, and only at that app. While teaching, Android also tells it when the screen is touched and, from Android 13, where. The place is used only to find the button and is not kept. While a keyboard is open, only the fact of a touch is told. Banking and payment apps are left out.
 - Nothing goes to the AI until someone agrees. Making a lesson and getting AI help while practising are asked separately, because practice reads the learner's own screen. AI help is off until someone says yes for that lesson, and can be turned off again.
 - The AI gets button names and short text from the screen. It never gets screenshots or what was typed.
 - In personal apps such as Contacts, Gmail and Instagram, only the app's own fixed words, a built-in list of everyday button words, and what the app's makers call a button are sent, such as "Save" or "composer camera". Names, messages and dialled numbers stay on the phone.

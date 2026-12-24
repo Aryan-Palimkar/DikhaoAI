@@ -2,23 +2,28 @@ package `in`.dikhao.app.core
 
 import org.json.JSONArray
 import org.json.JSONObject
+import kotlin.math.abs
 
 sealed interface Event {
     data class Tap(val target: Target) : Event
     data class Type(val target: Target) : Event
     /**
      * Something was pressed, but it is not known what. [at] is when the screen was touched, or -1 on a phone that does not tell, where the
-     * press was only noticed because the screen changed. [back] means the teacher said that she went back.
+     * press was only noticed because the screen changed. [back] means that she went back. [place] is known on newer phones.
      */
-    data class Missed(val at: Long = -1, val slid: Boolean = false, val back: Boolean = false) : Event { val open get() = at >= 0 && !back }
+    data class Missed(val at: Long = -1, val slid: Boolean = false, val back: Boolean = false, val place: Place? = null) : Event { val open get() = at >= 0 && !back }
     data class Seen(val screen: Screen, val at: Long) : Event
 }
+
+/** Where the screen was touched: on this button, or on none. At the [edge] it can also be the swipe that goes back. */
+data class Place(val on: Control?, val edge: Boolean = false)
 
 /**
  * Turns one demonstration into a short, ordered list. It notes that something was typed, never what.
  *
- * Apps do not report every press, and report some late. But Android tells of every touch, though not where it was. So each touch is one press, kept
- * in its place, and is given its button when the app reports it. Whatever is left open at the end is asked, never guessed: see [unsure].
+ * Apps do not report every press, and report some late. But Android tells of every touch, and newer phones also where it was. So each touch is one
+ * press, kept in its order. Its button is the one that was touched, or, without a place, the one the app reports. What is left open at the end is
+ * asked, never guessed: see [unsure].
  */
 class Recorder(private val app: String, private val appName: String) {
     private val events = mutableListOf<Event>()
@@ -29,21 +34,25 @@ class Recorder(private val app: String, private val appName: String) {
     /** How well the page kept hold of itself since the touch. While a list is scrolled, each look still shows some of the one before. */
     private var flow = 1.0
     private var lastLook: Screen? = null
+    /** Where the touched button should be by now if it moved along with the list, and whether it did. */
+    private var carried = 0
+    private var rolled = false
+    private var scrolling = false
 
     /** The screen was touched. [onScreen] must have been given the page as it was just then. */
-    fun onTouch(now: Long) {
+    fun onTouch(now: Long, place: Place? = null) {
         if (isFull) return
         // Until now nobody had touched anything, so whatever changed did so by itself.
         if (!feels) { feels = true; events.removeAll { it is Event.Missed }; shorten() }
         judge()
-        events += Event.Missed(now)
-        touchedAt = now; flow = 1.0
+        events += Event.Missed(now, place = place)
+        touchedAt = now; flow = 1.0; carried = place?.on?.top ?: 0; rolled = false; scrolling = false
     }
 
     /** Call when the demonstration is over, before anything else is asked of it. */
     fun close() = judge()
 
-    /** Drops the last touch if it did nothing, only scrolled, or only opened or closed the keyboard. */
+    /** Drops the last touch if it did nothing, only scrolled, or only opened or closed the keyboard. Otherwise it was a press, on the button in that place. */
     private fun judge() {
         val i = events.indexOfLast { it !is Event.Seen }
         val touch = (events.getOrNull(i) as? Event.Missed)?.takeIf { it.open } ?: return
@@ -53,8 +62,27 @@ class Recorder(private val app: String, private val appName: String) {
         val nothing = from == null || to == null || from.shape == to.shape
         // A list also reports scrolling when it only opens. In a real scroll the buttons around the list stay, or each look still shows some of the last.
         val around = if (from == null || to == null) null else likeness(pageOf(from, rows = false), pageOf(to, rows = false))
-        if (nothing || touch.slid && (around?.let { it >= 0.6 } ?: (flow >= 0.3)) || from?.keyboard != to?.keyboard && alike >= 0.5) { events.removeAt(i); shorten() }
+        if (nothing || scrolling && rolled || touch.slid && (around?.let { it >= 0.6 } ?: (flow >= 0.3)) || from?.keyboard != to?.keyboard && alike >= 0.5) { events.removeAt(i); shorten(); return }
+        val place = touch.place ?: return
+        val returned = pageBefore(i, from!!)?.let { (likeness(pageOf(it), to!!) ?: 0.0) >= 0.8 } == true
+        if (returned && (place.edge || place.on == null)) events[i] = touch.copy(back = true)
+        else if (place.on != null) events[i] = Event.Tap(Target.of(place.on, from))
+        // Nothing can be pressed there, so the page changed by itself.
+        else { events.removeAt(i); shorten() }
     }
+
+    /** A finger that moves a list takes the button under it along. Something that was pressed stays, or is gone although it should still be in sight. */
+    private fun roll(from: Screen, to: Screen) {
+        val on = (events.lastOrNull { it !is Event.Seen } as? Event.Missed)?.takeIf { it.open }?.place?.on ?: return
+        val by = movedBy(from, to) ?: return
+        val there = to.controls.filter { it.label == on.label && it.id == on.id && it.role == on.role }.minByOrNull { abs(it.top - carried - by) }
+        // Positions read while the list is moving do not fit together exactly, so the direction is enough.
+        if (there != null) { if (abs(there.top - carried) > 12 && (there.top > carried) == (by > 0)) rolled = true; carried = there.top }
+        else { carried += by; if (if (by < 0) carried + on.bottom - on.top <= to.height * 0.15 else carried >= to.height * 0.85) rolled = true }
+    }
+
+    /** The page that was open before the one she was on at [i]. */
+    private fun pageBefore(i: Int, page: Screen) = events.take(i).filterIsInstance<Event.Seen>().map { it.screen }.lastOrNull { (likeness(pageOf(page), it) ?: 1.0) < 0.5 }
 
     /** Between two presses only the first and the last look at a page matter: where it began, and what was reached by scrolling. */
     private fun shorten() {
@@ -74,7 +102,7 @@ class Recorder(private val app: String, private val appName: String) {
         val page = before(i) ?: return null
         val next = (events.getOrNull(i + 1) as? Event.Seen)?.let { events.drop(i + 1).takeWhile { e -> e is Event.Seen }.last() as Event.Seen }?.screen
         val guess = next?.let { likelyPress(page, it) }
-        val previous = events.take(i).filterIsInstance<Event.Seen>().map { it.screen }.lastOrNull { (likeness(pageOf(page), it) ?: 1.0) < 0.5 }
+        val previous = pageBefore(i, page)
         val back = guess == null && next != null && previous != null && (likeness(pageOf(previous), next) ?: 0.0) >= 0.8
         val presses = events.withIndex().filter { it.value !is Event.Seen }
         fun name(e: Event?) = ((e as? Event.Tap)?.target ?: (e as? Event.Type)?.target)?.label?.takeIf { it != Target.NO_NAME }
@@ -89,7 +117,7 @@ class Recorder(private val app: String, private val appName: String) {
 
     fun onScreen(screen: Screen, now: Long) {
         if (isFull) return
-        lastLook?.let { flow = minOf(flow, likeness(pageOf(it), screen) ?: alike(it.labels, screen.labels)) }
+        lastLook?.let { roll(it, screen); flow = minOf(flow, likeness(pageOf(it), screen) ?: alike(it.labels, screen.labels)) }
         lastLook = screen
         if (feels) return follow(screen, now)
         val scrolled = scrolledAt >= 0 && events.lastOrNull().let { it is Event.Seen && it.at <= scrolledAt && it.screen.title == screen.title && (it.screen.labels intersect screen.labels).isNotEmpty() }
@@ -123,12 +151,17 @@ class Recorder(private val app: String, private val appName: String) {
     fun onScroll(now: Long) {
         scrolledAt = now
         val i = events.indexOfLast { it !is Event.Seen }
-        (events.getOrNull(i) as? Event.Missed)?.takeIf { it.open && now - it.at < 1500 }?.let { events[i] = it.copy(slid = true) }
+        (events.getOrNull(i) as? Event.Missed)?.takeIf { it.open && now >= it.at }?.let { scrolling = true; if (now - it.at < 1500) events[i] = it.copy(slid = true) }
     }
 
     fun onTap(target: Target, now: Long = Long.MAX_VALUE) {
         if (isFull) return
         if (feels) {
+            val touch = events.lastOrNull { it !is Event.Seen }
+            // Where the finger was is surer than a report, which can be late and belong to an earlier press.
+            if (touch is Event.Missed && touch.place?.on != null) return
+            // The report of a press that is already known.
+            if (now - touchedAt < 5000 && events.filter { it !is Event.Seen }.takeLast(2).any { it is Event.Tap && it.target.copy(nth = 0) == target.copy(nth = 0) }) return
             // The report belongs to a touch, however late it comes: to the last one made where this button was.
             val open = events.indices.filter { (events[it] as? Event.Missed)?.open == true }
             val i = open.lastOrNull { n -> before(n)?.let { target.find(it) } != null } ?: open.lastOrNull()

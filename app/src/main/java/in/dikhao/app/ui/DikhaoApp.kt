@@ -98,6 +98,7 @@ import `in`.dikhao.app.Dikhao
 import `in`.dikhao.app.Dikhao.t
 import `in`.dikhao.app.Page
 import `in`.dikhao.app.core.Lesson
+import `in`.dikhao.app.core.Role as CoreRole
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.runtime.key
 import `in`.dikhao.app.core.makersName
@@ -481,9 +482,13 @@ private fun WhatWasIt(page: Page.WhatWasIt) {
             Body(t("$name ने नहीं बताया कि कौन सा बटन था।", "$name did not say which button it was."), Quiet)
             press.guess?.let { g -> Main(t("${called(g, press.page)}  •  शायद यही", "${called(g, press.page)}  •  Probably this")) { Dikhao.itWas(press, g) } }
             if (press.back) Main(t("पीछे गए थे  •  शायद यही", "I went back  •  Probably this")) { Dikhao.itWas(press, null, back = true) }
-            val others = press.page.controls.filter { it != press.guess }.distinctBy { if (it.label == Target.NO_NAME) it.id + it.top + it.left else it.label.lowercase() }.sortedWith(compareBy({ it.top }, { it.left }))
+            var all by remember { mutableStateOf(false) }
+            val others = press.page.controls.filter { it != press.guess }.distinctBy { if (it.label == Target.NO_NAME) it.id + it.top + it.left else it.label.lowercase() }
+            // Three at most to begin with: the buttons that finish something, and those with a name.
+            val first = others.sortedBy { c -> if (FINISHES.containsMatchIn(c.label)) 0 else if (c.role == CoreRole.BUTTON && c.label != Target.NO_NAME) 1 else 2 }.take(if (press.guess == null) 3 else 2)
             if (others.isNotEmpty()) Choices {
-                others.forEachIndexed { n, c -> if (n > 0) Between(); Choice(called(c, press.page)) { Dikhao.itWas(press, c) } }
+                (if (all) others.sortedWith(compareBy({ it.top }, { it.left })) else first).forEachIndexed { n, c -> if (n > 0) Between(); Choice(called(c, press.page)) { Dikhao.itWas(press, c) } }
+                if (!all && others.size > first.size) { Between(); Choice(t("कुछ और…", "Something else…"), Teal) { all = true } }
             }
             Choices {
                 if (!press.back) { Choice(t("पीछे गए थे", "I went back"), Quiet) { Dikhao.itWas(press, null, back = true) }; Between() }
@@ -492,6 +497,8 @@ private fun WhatWasIt(page: Page.WhatWasIt) {
         }
     }
 }
+
+private val FINISHES = Regex("\\b(send|save|done|next|search|post|share|ok|continue|start)\\b|भेज|सेव|सहेज|हो गया|आगे|खोज|ठीक", RegexOption.IGNORE_CASE)
 
 /** What to call a button when speaking to the teacher. This stays on the phone, so names may be shown. */
 private fun called(c: Control, page: Screen): String {

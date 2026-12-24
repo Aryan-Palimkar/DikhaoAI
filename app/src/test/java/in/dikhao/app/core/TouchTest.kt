@@ -57,6 +57,90 @@ class TouchTest {
         assertFalse(r.request(listOf("en")).toString().contains("Asha"))
     }
 
+    /** The phone also says where the finger was, as Android 13 and newer do. */
+    @Test fun aFingerThatMovesTheListPressesNothing() {
+        // As in Settings: the heading and the picture beside it go away while the list moves, so the page around the list changes too.
+        fun list(by: Int) = Screen("s", if (by == 0) "Settings" else "", listOfNotNull(button("Profile picture").takeIf { by == 0 }, button("Search").takeIf { by == 0 }, button("Look for").takeIf { by > 0 }, button("Up").takeIf { by > 0 }) +
+            (0 until 20).map { Control("Entry ${'a' + it}", "", Role.ITEM, 0, 600 + it * 200 - by, 1080, 800 + it * 200 - by) }.filter { it.top in 300..2200 }, canScroll = true, height = 2400)
+        fun scrolled(s: Screen, label: String, at: Long, vararg by: Int) {
+            val on = s.controls.first { it.label == label }
+            r.onScreen(s, at); r.onTouch(at, Place(on)); r.onScroll(at + 60)
+            by.forEachIndexed { n, b -> r.onScreen(list(b), at + 120 + n * 400) }
+        }
+        scrolled(list(0), "Entry d", 1000, 300, 700, 900)
+        r.close(); assertEquals(0, r.actions)
+        // Someone who holds the finger still before moving it.
+        r.onScreen(list(900), 5000); r.onTouch(5000, Place(list(900).controls.first { it.label == "Entry h" })); r.onScroll(7200); r.onScreen(list(300), 7300)
+        r.close(); assertEquals(0, r.actions)
+        // Pressing a row opens a page, whose list also reports scrolling when it opens.
+        val open = list(900).controls.first { it.label == "Entry h" }
+        r.onScreen(list(900), 9000); r.onTouch(9000, Place(open)); r.onScroll(9100)
+        r.onScreen(Screen("s", "Entry h", listOf(button("Back"), button("Bright"), button("Dark"), button("Sleep")), height = 2400), 9400)
+        r.close(); assertEquals(1, r.actions); assertEquals(null, r.unsure())
+    }
+
+    @Test fun sendIsAPressThoughTheMessagesMoveUp() {
+        // The messages move up together, and Send turns into another button.
+        fun chat(by: Int, vararg low: String) = Screen("i", "", (0 until 6).map { Control("Line ${'a' + it}", "", Role.ITEM, 0, 700 + it * 200 - by, 1080, 900 + it * 200 - by) } + low.map { button(it, 2200) }, canScroll = true, height = 2400)
+        val s = chat(0, "Emoji", "Send")
+        r.onScreen(s, 0); r.onTouch(1000, Place(s.controls.first { it.label == "Send" })); r.onScroll(1100); r.onScreen(chat(150, "Voice message", "Camera", "Attach"), 1300)
+        r.close(); assertEquals(1, r.actions)
+    }
+
+    private fun press(s: Screen, label: String?, now: Long, edge: Boolean = false) {
+        r.onScreen(s, now); r.onTouch(now, Place(label?.let { l -> s.controls.first { it.label.startsWith(l) } }, edge))
+    }
+
+    @Test fun nothingHasToBeAskedWhenThePlaceIsKnown() {
+        val chosen = page("View twice", "Text", "Draw", "Back", "Send")
+        r.onScreen(feed, 0)
+        press(feed, "Inbox", 2000); r.onScreen(inbox(), 2300); r.onScreen(inbox("Typing"), 2700)
+        press(inbox(), "Asha", 3900)
+        // Only now does the app tell of the first press.
+        r.onTap(tap(inbox(), "Inbox"), 3950); r.onScroll(4000); r.onScreen(chat(), 4300)
+        press(chat(), "Open camera", 6000); r.onTap(tap(chat(), "Open camera"), 6100); r.onScreen(camera, 6500)
+        press(camera, "Gallery", 8000); r.onScreen(tray, 8500)
+        press(tray, "Take one", 10000); r.onScreen(ready, 10400)
+        press(ready, "View once", 12000); r.onScreen(menu, 12200)
+        press(menu, "View twice", 13000); r.onScreen(chosen, 13400)
+        press(chosen, "Send", 15000); r.onScreen(chat("Sent"), 15600)
+        r.close()
+        assertNull("nothing to ask", r.unsure())
+        assertEquals(listOf("tap", "tapperson", "tap", "tap", "tap", "tap", "tap", "tap"), kinds())
+        assertEquals(listOf("Inbox", hidden, "Open camera", "Gallery", "Take one", "View once", "View twice", "Send"), labels())
+    }
+
+    @Test fun theBackSwipeIsNotAPressOnTheRowUnderIt() {
+        r.onScreen(feed, 0); press(feed, "Inbox", 1000); r.onScreen(inbox(), 1400)
+        press(inbox(), "Farida", 3000, edge = true); r.onScreen(feed, 3400)
+        press(feed, "Create", 5000); r.onScreen(tray, 5400); r.close()
+        assertNull(r.unsure()); assertEquals(listOf("tap", "missed", "tap"), kinds()); assertEquals(listOf("Inbox", "Create"), labels())
+    }
+
+    @Test fun aTouchBesideEverythingIsNoPress() {
+        r.onScreen(camera, 0); press(camera, null, 1000); r.onScreen(tray, 1500); press(tray, "Many", 3000); r.onScreen(ready, 3400); r.close()
+        assertNull(r.unsure()); assertEquals(listOf("Many"), labels())
+    }
+
+    @Test fun theBoxAndItsKeysAreOneThingWhenThePlaceIsKnown() {
+        val box = Control("Name", "name", Role.FIELD, 0, 300, 900, 400)
+        fun form(filled: Boolean, keyboard: Boolean) = Screen("c", "New", listOfNotNull(button("Save"), box.copy(filled = filled), button("More").takeIf { !keyboard }), height = 2400, keyboard = keyboard)
+        r.onScreen(form(false, false), 0); press(form(false, false), "Name", 1000); r.onTap(Target.of(box, form(false, false)), 1050); r.onScreen(form(false, true), 1300)
+        // The mode is off while the keyboard is open, so these come without a place.
+        for (n in 0..3) { touch(form(n > 0, true), 2000L + n * 300); r.onType(Target.of(box, form(false, true))); r.onScreen(form(true, true), 2100L + n * 300) }
+        touch(form(true, true), 5000); r.onTap(tap(form(true, true), "Save"), 5050); r.onScreen(page("Edit", "Call", "Text"), 5400); r.close()
+        assertNull(r.unsure()); assertEquals(listOf("type", "tap"), kinds()); assertEquals(listOf("Save"), labels())
+    }
+
+    @Test fun whatWasTouchedIsTheSmallestThingThere() {
+        val s = Screen("i", "", listOf(Control("Row", "", Role.ITEM, 0, 400, 1080, 600), Control("Call", "", Role.BUTTON, 900, 450, 1000, 550), Control(Target.NO_NAME, "", Role.BUTTON, 20, 420, 700, 580), Control(Target.NO_NAME, "camera_button", Role.BUTTON, 500, 1000, 600, 1100)))
+        assertEquals("Call", controlAt(s, 950, 500)?.label)
+        assertEquals("a nameless part of a row is the row", "Row", controlAt(s, 100, 500)?.label)
+        assertEquals("known by what its makers called it", "camera_button", controlAt(s, 550, 1050)?.id)
+        assertEquals("just missed", "camera_button", controlAt(s, 610, 1050)?.id)
+        assertNull(controlAt(s, 550, 1500))
+    }
+
     @Test fun scrollingIsNotAPress() {
         fun list(from: Int) = Screen("s", "Settings", (from until from + 8).map { Control("Entry ${'a' + it}", "", Role.ITEM) }, canScroll = true, height = 2400)
         r.onScreen(list(0), 0); touch(list(0), 1000); r.onScroll(1100)

@@ -45,6 +45,28 @@ fun likeness(page: Set<String>, screen: Screen): Double? = likeness(page, pageOf
 
 fun likeness(a: Set<String>, b: Set<String>): Double? = if (a.size < 2 || b.size < 2) null else (a intersect b).size.toDouble() / minOf(a.size, b.size)
 
+/** How far the rows of a list moved up or down together, or null if they did not. */
+fun movedBy(from: Screen, to: Screen): Int? {
+    fun once(s: Screen) = s.controls.filter { it.label != Target.NO_NAME }.groupBy { Triple(it.label, it.id, it.role) }.filterValues { it.size == 1 }.mapValues { it.value[0] }
+    val later = once(to)
+    val moves = once(from).mapNotNull { (k, c) -> later[k]?.takeIf { it.left == c.left }?.let { it.top - c.top } }.filter { abs(it) > 4 }.sorted()
+    val same = maxOf(moves.count { it > 0 }, moves.count { it < 0 })
+    return moves.getOrNull(moves.size / 2)?.takeIf { same >= 3 && same >= moves.size * 0.8 }
+}
+
+/**
+ * What was touched at this place: the smallest thing there, but the thing around it if that one has a name and the small one has not.
+ * What floats over a page comes last in the list and wins. A finger that just missed a button still means it.
+ */
+fun controlAt(screen: Screen, x: Int, y: Int, slop: Int = 24): Control? {
+    fun area(c: Control) = (c.right - c.left).toLong() * (c.bottom - c.top)
+    fun named(c: Control) = c.label != Target.NO_NAME || makersName(c.id, c.role) != null
+    val there = screen.controls.filter { x in it.left..it.right && y in it.top..it.bottom }.sortedBy(::area)
+    there.firstOrNull()?.let { small -> return if (named(small)) small else there.firstOrNull { named(it) && area(it) <= area(small) * 8 } ?: small }
+    fun off(c: Control) = maxOf(c.left - x, x - c.right, c.top - y, y - c.bottom, 0)
+    return screen.controls.filter { off(it) <= slop }.minByOrNull(::off)
+}
+
 /** The button that fits what came next: a menu shows it as the present choice, or the next page speaks of it, as "Sending…" does after Send. A guess to offer, never to act on. */
 fun likelyPress(before: Screen, next: Screen): Control? {
     val named = before.controls.filter { it.label != Target.NO_NAME && it.role != Role.KEY }

@@ -25,8 +25,8 @@ import `in`.dikhao.app.core.Guide
 import `in`.dikhao.app.core.Lesson
 import `in`.dikhao.app.core.PracticeHints
 import `in`.dikhao.app.core.Private
-import `in`.dikhao.app.core.Recorder
 import `in`.dikhao.app.core.Role
+import `in`.dikhao.app.core.Recorder
 import `in`.dikhao.app.core.Screen
 import `in`.dikhao.app.core.inLanguage
 import kotlin.concurrent.thread
@@ -34,7 +34,7 @@ import kotlin.concurrent.thread
 /** Watches one app while someone teaches or learns, and nothing at any other time. It never taps. */
 class GuideService : AccessibilityService() {
     private sealed interface Session { val app: String }
-    private class Teaching(override val app: String, val recorder: Recorder) : Session
+    private class Teaching(override val app: String, val desk: TeachingDesk) : Session
     private class Learning(override val app: String, val lesson: Lesson, val alone: Boolean, val ways: MutableMap<String, String>) : Session {
         val guide = Guide(lesson, Dikhao.language, ways)
         val hints = PracticeHints(alone)
@@ -46,6 +46,7 @@ class GuideService : AccessibilityService() {
     private val look = Runnable { nextLook = Long.MAX_VALUE; lookNow() }
     private var nextLook = Long.MAX_VALUE
     private lateinit var overlay: Overlay
+    private lateinit var touches: Touches
     private lateinit var voice: Voice
     private lateinit var reader: ScreenReader
     private var session: Session? = null
@@ -65,7 +66,7 @@ class GuideService : AccessibilityService() {
     }
 
     override fun onServiceConnected() {
-        overlay = Overlay(this); voice = Voice(this); reader = ScreenReader { resources.displayMetrics.heightPixels }
+        overlay = Overlay(this); touches = Touches(this, overlay, ::touched, ::finishTap); voice = Voice(this); reader = ScreenReader { resources.displayMetrics.heightPixels }
         registerReceiver(screenOff, IntentFilter(Intent.ACTION_SCREEN_OFF))
         running = this
         Dikhao.start(this)
@@ -74,27 +75,41 @@ class GuideService : AccessibilityService() {
     }
 
     fun teach(app: String, name: String) {
-        begin(Teaching(app, Recorder(app, name)))
-        if (session is Teaching) overlay.feel(::touched)
+        val desk = TeachingDesk(this, app, Recorder(app, name), ::hear)
+        begin(Teaching(app, desk))
     }
 
-    /** Someone touched the screen while teaching. The app has not reacted yet, so this is the page as it was when they pressed. */
-    private fun touched() {
+    /** What [TeachingDesk] saw. The recording is made there, and only what is shown or said happens here. */
+    private fun hear(news: TeachingDesk.News) {
+        val s = session as? Teaching ?: return
+        if (paused) return
+        when (news) {
+            is TeachingDesk.News.Here -> {
+                awaySince = null
+                touches.keyboard(news.page.keyboard)
+                if (!entered || screen == null) { entered = true; controls(s) }
+                screen = news.page
+            }
+            is TeachingDesk.News.Away -> away(s, somethingElse = !news.empty)
+            TeachingDesk.News.Asks -> phoneAsks(s)
+            TeachingDesk.News.Private -> pause(s)
+            TeachingDesk.News.Left -> end()
+            TeachingDesk.News.Full -> finishTeaching()
+        }
+    }
+
+    private fun touched(touch: Touches.Touch?) {
         val s = session as? Teaching ?: return
         if (paused || !entered || screen == null) return
-        val root = rootInActiveWindow
-        val app = root?.packageName?.toString()
-        if (root != null && (app == s.app || app in AppWords.CHOOSERS)) {
-            val now = pageNow(root)
-            if (reader.sawPassword) return pause(s)
-            screen = now
-            s.recorder.onScreen(now, SystemClock.elapsedRealtime())
-        }
-        s.recorder.onTouch(SystemClock.elapsedRealtime())
+        s.desk.touched(touch)
         lookIn(120)
     }
 
-    private fun pageNow(root: AccessibilityNodeInfo) = reader.read(root, floatingOver(root)).copy(keyboard = windows.any { it.type == AccessibilityWindowInfo.TYPE_INPUT_METHOD })
+    /** The teacher's tap was too short to be passed on, so it is completed for them. Only while teaching: nobody ever taps for the learner. */
+    private fun finishTap(touch: Touches.Touch) {
+        val s = session as? Teaching ?: return
+        if (!overlay.press(touch.x, touch.y) && !paused) s.desk.finishTap(touch)
+    }
 
     fun practise(lesson: Lesson, alone: Boolean) {
         begin(Learning(lesson.app, lesson, alone, Dikhao.waysBack(lesson)))
@@ -106,6 +121,7 @@ class GuideService : AccessibilityService() {
         val pause = Overlay.Button("Ⅱ", t("रोकें", "Pause")) { pause(s, keepCovers = true); lookNow() }
         when (s) {
             is Teaching -> {
+                touches.start()
                 val text = t("काम पूरा होने पर ✓ दबाइए।", "Show the task, then press ✓ to finish.")
                 overlay.show(text)
                 speak(t("काम पूरा होने पर सही का निशान दबाइए।", "Show the task, then press the tick to finish."))
@@ -165,6 +181,7 @@ class GuideService : AccessibilityService() {
         if (paused) return
         if (completing) { end(); return }
         paused = true
+        touches.stop()
         generation++
         if (s is Learning) { s.guide.interrupt(); s.hints.moved() }
     }
@@ -204,7 +221,7 @@ class GuideService : AccessibilityService() {
     private fun begin(new: Session) {
         end()
         session = new
-        thread { AppWords.load(this, new.app) { words -> handler.post { if (session === new) reader.words = words } } }
+        thread { AppWords.load(this, new.app) { words -> handler.post { if (session === new) (if (new is Teaching) new.desk.reader else reader).words = words } } }
         // Always from the front page. A page left open earlier, such as somebody's contact, is not where the lesson begins.
         val intent = packageManager.getLaunchIntentForPackage(new.app)
         if (intent == null || runCatching { startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)) }.isFailure) {
@@ -214,6 +231,7 @@ class GuideService : AccessibilityService() {
     }
 
     private fun end() {
+        val was = session
         (session as? Learning)?.let {
             Dikhao.remember(it.lesson, it.ways)
             // Keep whatever was matched to this phone, even if she stopped halfway.
@@ -222,20 +240,25 @@ class GuideService : AccessibilityService() {
         session = null; screen = null; said = ""; awaySince = null
         paused = false; pausedNoteUntil = 0L; entered = false; completing = false; generation++
         handler.removeCallbacksAndMessages(null); nextLook = Long.MAX_VALUE
-        overlay.hide(); overlay.unfeel(); voice.stop(); reader.forget()
+        overlay.hide(); touches.stop(); voice.stop(); reader.forget()
+        (was as? Teaching)?.desk?.close()
     }
 
     private fun finishTeaching() {
         val s = session as? Teaching ?: return
-        if (!s.recorder.isFull) lookNow()
-        if (session !== s || paused) return
-        s.recorder.close()
-        end()
-        Dikhao.understand(s.recorder, s.app)
-        openDikhao()
+        if (paused) return
+        s.desk.finish {
+            if (session !== s || paused) return@finish
+            end()
+            Dikhao.understand(s.desk.recorder, s.app)
+            openDikhao()
+        }
     }
 
     override fun onAccessibilityEvent(event: AccessibilityEvent) {
+        if (event.eventType == AccessibilityEvent.TYPE_TOUCH_INTERACTION_START) return touches.fingerDown(event.eventTime)
+        // At once, so that the first key is not lost.
+        if (event.eventType == AccessibilityEvent.TYPE_WINDOWS_CHANGED) { if (session is Teaching && !paused) touches.keyboard(windows.any { it.type == AccessibilityWindowInfo.TYPE_INPUT_METHOD }); return }
         val s = session ?: return
         val from = event.packageName?.toString() ?: return
         if (completing) {
@@ -243,11 +266,11 @@ class GuideService : AccessibilityService() {
                 rootInActiveWindow?.packageName?.toString() != s.app) end()
             return
         }
+        if (s is Teaching && !paused) { s.desk.event(event); lookIn(120); return }
         if (paused || !entered || screen == null || event.isPassword) { lookIn(120); return }
         if (from == s.app || from in AppWords.CHOOSERS) when (event.eventType) {
             AccessibilityEvent.TYPE_VIEW_CLICKED -> reader.target(event, screen)?.let { target ->
                 val secret = reader.isSecretKey(target, screen)
-                if (s is Teaching) { if (secret) s.recorder.onType(reader.numberBox(screen!!)) else s.recorder.onTap(target, SystemClock.elapsedRealtime()) }
                 if (s is Learning) {
                     overlay.clear(); voice.stop(); said = ""
                     s.hints.moved()
@@ -256,9 +279,7 @@ class GuideService : AccessibilityService() {
                     else s.guide.onTap(target, SystemClock.elapsedRealtime())
                 }
             }
-            AccessibilityEvent.TYPE_VIEW_SCROLLED -> if (s is Teaching) s.recorder.onScroll(SystemClock.elapsedRealtime())
             AccessibilityEvent.TYPE_VIEW_TEXT_CHANGED -> if (event.source?.isEditable == true && !event.isPassword) reader.target(event, screen)?.let { target ->
-                if (s is Teaching) s.recorder.onType(target)
                 if (s is Learning) { s.guide.onType(target, SystemClock.elapsedRealtime()); s.hints.moved() }
             }
         }
@@ -277,6 +298,7 @@ class GuideService : AccessibilityService() {
     private fun lookNow() {
         val s = session ?: return
         lookIn(450)
+        if (s is Teaching && !paused) return s.desk.look()
         if (!getSystemService(PowerManager::class.java).isInteractive || getSystemService(KeyguardManager::class.java).isKeyguardLocked) {
             pause(s); return
         }
@@ -285,7 +307,7 @@ class GuideService : AccessibilityService() {
         if (app == packageName && root.window?.type == AccessibilityWindowInfo.TYPE_ACCESSIBILITY_OVERLAY) return
         // Opening Dikhao again is an explicit exit from the session, including a paused recording.
         if (entered && app == packageName) return end()
-        if (!paused && app in DIALOGS) return phoneAsks(s)
+        if (!paused && app in TeachingDesk.DIALOGS) return phoneAsks(s)
         if (app != s.app && (!entered || app !in AppWords.CHOOSERS) || Private.isBlocked(app)) return away(s)
         awaySince = null
         if (paused) {
@@ -293,14 +315,11 @@ class GuideService : AccessibilityService() {
             if (s is Learning && s.lesson.person != null) coverWhilePaused(s, root)
             return
         }
-        val now = pageNow(root)
+        val now = reader.read(root, floatingOver(root))
         if (reader.sawPassword) return pause(s)
         if (!entered || screen == null) { entered = true; controls(s) }
         screen = now
-        when (s) {
-            is Teaching -> { s.recorder.onScreen(now, SystemClock.elapsedRealtime()); if (s.recorder.isFull) finishTeaching() }
-            is Learning -> guide(s, now)
-        }
+        if (s is Learning) guide(s, now)
     }
 
     /** Windows of the same app above the one in use. Anything below it may be covered, so it is left out. */
@@ -428,14 +447,14 @@ class GuideService : AccessibilityService() {
         overlay.show(text); speak(text)
     }
 
-    private fun away(s: Session) {
+    private fun away(s: Session, somethingElse: Boolean = rootInActiveWindow != null) {
         val clock = SystemClock.elapsedRealtime()
         val since = awaySince ?: clock.also { awaySince = it }
         // A brief gap between two windows can have no root. Suppress all output immediately.
         if (entered) {
             overlay.hide(); voice.stop(); said = ""
             // Turning the phone redraws the app, which takes longer.
-            if (clock - since >= 1500 || rootInActiveWindow != null) pause(s)
+            if (clock - since >= 1500 || somethingElse) pause(s)
             else { screen = null; lookIn(150) }
         }
         if (clock - since > 180_000) end()
@@ -463,7 +482,6 @@ class GuideService : AccessibilityService() {
     }
 
     companion object {
-        private val DIALOGS = setOf("com.android.permissioncontroller", "com.google.android.permissioncontroller")
         var running: GuideService? = null
             private set
     }

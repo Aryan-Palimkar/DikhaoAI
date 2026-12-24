@@ -63,6 +63,18 @@ class Overlay(private val service: AccessibilityService) {
         }
     }
 
+    /** Whether this place is on one of our own buttons. */
+    fun holds(x: Int, y: Int) = bar?.let { x >= barPlace.x && x <= barPlace.x + it.width && y >= barPlace.y && y <= barPlace.y + it.height } == true
+
+    /** Presses our own button at this place, for a tap that could not reach it. */
+    fun press(x: Int, y: Int): Boolean {
+        val b = bar ?: return false
+        for (i in 0 until b.childCount) b.getChildAt(i).let { v ->
+            if (x - barPlace.x in v.left..v.right && y - barPlace.y in v.top..v.bottom) return v.performClick()
+        }
+        return false
+    }
+
     fun unfeel() { feeler?.let(windows::removeView); feeler = null }
 
     private val shields = ArrayList<Pair<Control, View>>()
