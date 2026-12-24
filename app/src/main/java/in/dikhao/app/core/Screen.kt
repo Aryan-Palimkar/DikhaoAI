@@ -12,6 +12,8 @@ data class Control(
     val filled: Boolean = false,
     /** Shows only a picture, so the person cannot see its name. */
     val symbol: Boolean = false,
+    /** The name with anything private hidden. Only this may leave the phone. */
+    val forAi: String = label,
 )
 
 /** What is on the phone right now, with private text already removed. */
@@ -21,16 +23,24 @@ data class Screen(
     val controls: List<Control>,
     val texts: List<String> = emptyList(),
     val canScroll: Boolean = false,
+    val titleForAi: String = title,
+    val textsForAi: List<String> = texts,
 ) {
     /** Changes when the person reaches a different screen, but not when a clock ticks. */
-    val shape: String get() = steady(title) + controls.joinToString("|") { it.id + (if (it.role == Role.KEY) it.label else steady(it.label)) + it.on }
+    val shape: String get() = steady(titleForAi) + controls.joinToString("|") { it.id + (if (it.role == Role.KEY) it.label else steady(it.forAi)) + it.on }
+
+    val labels: Set<String> get() = controls.map { it.forAi }.toSet()
+    val chosen: Set<String> get() = controls.filter { it.on }.map { it.forAi }.toSet()
 
     private fun steady(text: String) = text.replace(NUMBERS, "#")
     private companion object { val NUMBERS = Regex("\\d+") }
 }
 
+/** How alike two sets of buttons are, from 0 to 1. */
+fun alike(a: Set<String>, b: Set<String>) = if (a.isEmpty() && b.isEmpty()) 1.0 else (a intersect b).size.toDouble() / (a union b).size
+
 /** How to find a control again on another day, without using its old position. */
-data class Target(val label: String, val id: String, val role: Role, val nth: Int = 0, val symbol: Boolean = false) {
+data class Target(val label: String, val id: String, val role: Role, val nth: Int = 0, val symbol: Boolean = false, val forAi: String = label) {
     fun matches(c: Control) =
         if (label == NO_NAME) id.isNotEmpty() && id == c.id else label.equals(c.label, ignoreCase = true) && (id.isEmpty() || c.id.isEmpty() || id == c.id)
 
@@ -43,7 +53,7 @@ data class Target(val label: String, val id: String, val role: Role, val nth: In
     companion object {
         const val NO_NAME = "[no name]"
         fun of(c: Control, screen: Screen): Target {
-            val plain = Target(c.label, c.id, c.role, symbol = c.symbol)
+            val plain = Target(c.label, c.id, c.role, symbol = c.symbol, forAi = c.forAi)
             return plain.copy(nth = screen.controls.filter(plain::matches).indexOfFirst { it == c }.coerceAtLeast(0))
         }
     }

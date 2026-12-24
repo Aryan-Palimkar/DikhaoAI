@@ -20,7 +20,7 @@ The learner makes every tap. Dikhao never taps for them.
 
 | Job | What the AI gets | What it returns | What stops a wrong answer |
 |---|---|---|---|
-| Lesson | Buttons pressed and screens seen, in order | Goal, steps, reasons, what to leave out | Every step must match something that really happened. If the task looks unfinished, it asks. |
+| Lesson | Buttons pressed and screens seen, in order | Goal, steps, reasons, what to leave out, and which button was pressed when Android did not report it | Every step must match something that really happened. If the task looks unfinished, it asks. |
 | Rescue | The lesson and the buttons now on the screen | What happened, what to press, what to say | The button must be on the screen and match the words. It never points to Delete, Pay or Send unless that was taught. |
 
 Following the taught path, finding buttons, drawing the circle and speaking are ordinary phone code. They work offline, with a simpler way back when the AI cannot be reached.
@@ -31,7 +31,7 @@ Following the taught path, finding buttons, drawing the circle and speaking are 
 
 | Part | State |
 |---|---|
-| Record, AI lesson, review, guided practice, AI rescue | Works on an Android 15 emulator: saving a contact and setting a timer |
+| Record, AI lesson, review, guided practice, AI rescue | Works on an Android 15 emulator: saving a contact, setting a timer, setting an alarm, making text bigger, taking a photo (recording only) and calling a number |
 | Try alone, and practice without the AI | Timer task finished on the emulator with the AI switched off |
 | Hindi and English app | Built. Only Hindi has been tried. |
 | Real phones, other brands, a phone set to Hindi | Not tested |
@@ -63,7 +63,8 @@ Needs Java 17+, Node 22+, the Android SDK (platform 36, build tools 36.0.0) and 
 
 - Dikhao looks only while someone is teaching or learning, and only at that app. Banking and payment apps are left out.
 - The AI gets button names and short text from the screen. It never gets screenshots or what was typed.
-- Names in contact and message lists, long numbers and email addresses are removed first. This is not perfect, so practise with made-up details.
+- In personal apps such as Contacts and Phone, only the app's own fixed words are sent, such as "Save". Names, messages and dialled numbers stay on the phone.
+- In Clock and Settings, short on-screen text is sent, without long numbers or email addresses. Practise with made-up details.
 - Google may use data sent on Gemini's free plan to improve its products.
 
 ## Built with

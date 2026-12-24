@@ -18,6 +18,7 @@ import `in`.dikhao.app.core.Private
 import `in`.dikhao.app.core.Recorder
 import `in`.dikhao.app.core.Screen
 import `in`.dikhao.app.core.inLanguage
+import kotlin.concurrent.thread
 
 /** Watches one app while someone teaches or learns, and nothing at any other time. It never taps. */
 class GuideService : AccessibilityService() {
@@ -42,6 +43,7 @@ class GuideService : AccessibilityService() {
     private var screen: Screen? = null
     private var said = ""
     private var awaySince: Long? = null
+    private var hiddenSince: Long? = null
 
     override fun onServiceConnected() {
         overlay = Overlay(this); voice = Voice(this); reader = ScreenReader(resources.displayMetrics.heightPixels)
@@ -79,13 +81,14 @@ class GuideService : AccessibilityService() {
     private fun begin(new: Session) {
         end()
         session = new
+        thread { val words = AppWords.of(this, new.app); handler.post { if (session === new) reader.words = words } }
         packageManager.getLaunchIntentForPackage(new.app)?.let { startActivity(it.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)) }
         lookIn(400)
     }
 
     private fun end() {
         (session as? Learning)?.let { Dikhao.remember(it.lesson, it.ways) }
-        session = null; screen = null; said = ""; awaySince = null
+        session = null; screen = null; said = ""; awaySince = null; hiddenSince = null
         handler.removeCallbacksAndMessages(null); nextLook = Long.MAX_VALUE
         overlay.hide(); voice.stop(); reader.forget()
     }
@@ -104,10 +107,12 @@ class GuideService : AccessibilityService() {
         val from = event.packageName?.toString() ?: return
         if (from == s.app || from in DIALOGS) when (event.eventType) {
             AccessibilityEvent.TYPE_VIEW_CLICKED -> reader.target(event, screen)?.let { target ->
-                note("tap ${target.label} ${target.role}")
-                if (s is Teaching) s.recorder.onTap(target)
+                val secret = reader.isSecretKey(target, screen)
+                note(if (secret) "tap on a number" else "tap ${target.label} ${target.role}")
+                if (s is Teaching) { if (secret) s.recorder.onType(reader.numberBox(screen!!)) else s.recorder.onTap(target, SystemClock.elapsedRealtime()) }
                 if (s is Learning) { overlay.clear(); s.guide.onTap(target, SystemClock.elapsedRealtime()); s.waitingSince = SystemClock.elapsedRealtime() }
             }
+            AccessibilityEvent.TYPE_VIEW_SCROLLED -> if (s is Teaching) s.recorder.onScroll(SystemClock.elapsedRealtime())
             AccessibilityEvent.TYPE_VIEW_TEXT_CHANGED -> if (event.source?.isEditable == true && !event.isPassword) reader.target(event, screen)?.let { target ->
                 note("type in ${target.label}")
                 if (s is Teaching) s.recorder.onType(target)
@@ -129,12 +134,13 @@ class GuideService : AccessibilityService() {
     private fun lookNow() {
         val s = session ?: return
         lookIn(450)
-        val root = rootInActiveWindow ?: return
+        val root = rootInActiveWindow ?: return unreadable(s)
         val app = root.packageName?.toString().orEmpty()
         if (app == packageName && root.window?.type == android.view.accessibility.AccessibilityWindowInfo.TYPE_ACCESSIBILITY_OVERLAY) return
         if (app != s.app && app !in DIALOGS) return away(s, app)
-        awaySince = null
         val now = reader.read(root)
+        if (now.controls.isEmpty() && app in DIALOGS) return unreadable(s)
+        awaySince = null; hiddenSince = null
         if (reader.sawPassword || Private.isBlocked(app)) {
             overlay.show(t("यहाँ मैं नहीं देखती। यह काम खुद कीजिए।", "I do not look at this screen. Please do this part yourself."))
             return
@@ -145,6 +151,15 @@ class GuideService : AccessibilityService() {
             is Teaching -> { s.recorder.onScreen(now, SystemClock.elapsedRealtime()); if (s.recorder.isFull) finishTeaching() }
             is Learning -> guide(s, now)
         }
+    }
+
+    /** Android hides its own permission questions from apps like this one, and that is right. Say so, and wait. */
+    private fun unreadable(s: Session) {
+        val clock = SystemClock.elapsedRealtime()
+        val since = hiddenSince ?: clock.also { hiddenSince = it }
+        if (s !is Learning || clock - since < 1500) return
+        val text = t("फ़ोन आपसे कुछ पूछ रहा है। इसे मैं नहीं पढ़ सकती। पढ़कर खुद चुनिए, या घर में किसी से पूछ लीजिए।", "Your phone is asking you something that I cannot read. Please read it and choose, or ask someone at home.")
+        overlay.show(text); speak(text)
     }
 
     private fun guide(s: Learning, now: Screen) {

@@ -2,6 +2,8 @@ package `in`.dikhao.app.phone
 
 import android.content.Context
 import android.speech.tts.TextToSpeech
+import android.util.Log
+import `in`.dikhao.app.BuildConfig
 import java.util.Locale
 
 /** The phone's own voice. Captions always say the same thing, in case there is no voice or the sound is off. */
@@ -12,6 +14,7 @@ class Voice(context: Context) {
 
     private fun started(result: Int) {
         ready = result == TextToSpeech.SUCCESS
+        if (ready && BuildConfig.DEBUG) runCatching { tts.voices.filter { it.locale.language in listOf("hi", "en") && it.locale.country == "IN" }.sortedBy { it.name }.forEach { Log.i("DIKHAO", "voice ${it.name} quality=${it.quality} online=${it.isNetworkConnectionRequired} installed=${"notInstalled" !in it.features}") } }
         waiting?.let { say(it.first, it.second) }
         waiting = null
     }

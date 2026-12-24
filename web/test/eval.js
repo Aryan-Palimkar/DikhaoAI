@@ -13,6 +13,7 @@ async function lesson(c) {
   if (r.status === 'ready' && c.want.ignored) for (const id of c.want.ignored) if (!left.includes(id)) bad.push(`taught the slip ${id}`)
   if (r.status === 'ready' && c.want.ignored?.length === 0 && left.length) bad.push(`ignored ${left}`)
   if (c.want.groups && JSON.stringify(r.steps.map((s) => s.events)) !== JSON.stringify(c.want.groups)) bad.push(`steps ${JSON.stringify(r.steps.map((s) => s.events))}`)
+  if (c.want.pressed && JSON.stringify(r.pressed.map((p) => p.label)) !== JSON.stringify(c.want.pressed)) bad.push(`pressed ${JSON.stringify(r.pressed)}`)
   const notes = r.status === 'ready' ? [r.goal.hi, ...r.steps.map((s) => `- ${s.say.hi} (${s.events})`), ...r.ignored.map((x) => `x ${x.events} ${x.reason.en}`)] : [`? ${r.question.hi}`]
   return { r, bad, notes }
 }

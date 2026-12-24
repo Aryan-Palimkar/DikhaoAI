@@ -16,6 +16,9 @@ const people = screen('Contacts', ['Search contacts', 'Create contact', 'Contact
 const form = screen('Create contact', FORM)
 const saved = screen('[typed text]', ['Navigate up', 'Edit contact', 'Add to favorites', 'Call', 'Text', 'Video'], ['Contact info', 'Mobile'])
 
+const picker = screen('', [...Array.from({ length: 12 }, (_, i) => `${i + 1} o'clock`), '0 minutes', 'AM', 'PM', 'Cancel', 'OK'], ['Select time'])
+const minutes = screen('', ["6 o'clock", '0 minutes', ...Array.from({ length: 12 }, (_, i) => `${String(i * 5).padStart(2, '0')} minutes`), 'AM', 'PM', 'Cancel', 'OK'], ['Select time'])
+
 export const lessons = [
   { name: 'timer 5 min, opened Stopwatch by accident', app: 'Clock', events: number([clock, tap('Stopwatch', 'tab'), watch, tap('Timer', 'tab'), setup('00h 00m 00s'), tap('5', 'key'), tap('00', 'key'), setup('00h 05m 00s'), tap('Start'), running('5m Timer')]), want: { status: 'ready', ignored: ['E2'], groups: [['E4'], ['E6', 'E7'], ['E9']] } },
   { name: 'timer: wrong time erased, then 7 min', app: 'Clock', events: number([clock, tap('Timer', 'tab'), setup('00h 00m 00s'), tap('3', 'key'), setup('00h 00m 03s'), tap('Backspace', 'key'), setup('00h 00m 00s'), tap('7', 'key'), tap('00', 'key'), setup('00h 07m 00s'), tap('Start'), running('7m Timer')]), want: { status: 'ready', ignored: ['E4', 'E6'] } },
@@ -25,6 +28,7 @@ export const lessons = [
   { name: 'HARD contact saved, then a tip covers it', app: 'Contacts', events: number([people, tap('Create contact'), form, type('First name'), type('Phone'), tap('Save'), saved, screen('', ['Close Popup Window'], ['Some menu items have moved. Check Contact settings'])]), want: { status: 'ready', ignored: [] } },
   { name: 'HARD contact form never saved', app: 'Contacts', events: number([people, tap('Create contact'), form, tap('First name', 'field'), type('First name')]), want: { status: 'clarify' } },
   { name: 'HARD bigger text, deep in Settings', app: 'Settings', events: number([screen('Settings', ['Search settings', 'Battery', 'Display', 'Sound & vibration']), tap('Display', 'item'), screen('Display', ['Navigate up', 'Brightness level', 'Display size and text']), tap('Display size and text', 'item'), screen('Display size and text', ['Navigate up', 'Make smaller', 'Make larger', 'Bold text'], ['Font size']), tap('Make larger'), screen('Display size and text', ['Navigate up', 'Make smaller', 'Make larger', 'Bold text'], ['Font size', 'Font size added to Quick Settings'])]), want: { status: 'ready', ignored: [] } },
+  { name: 'HARD alarm, where the phone missed two presses', app: 'Clock', events: number([screen('Alarm', ['8:30 AM', 'Add alarm', ...TABS]), tap('Add alarm'), { ...picker, on: ["1 o'clock", 'PM'] }, { kind: 'missed' }, { ...minutes, on: ['00 minutes', 'PM'] }, tap('AM', 'tab'), { ...minutes, on: ['00 minutes', 'AM'] }, { kind: 'missed' }, { ...screen('Alarm', ['6:00 AM', '6:00 AM alarm', 'Sunday', 'Monday', 'Delete', '8:30 AM', 'Add alarm', ...TABS], ['Tomorrow']), on: ['6:00 AM alarm'] }]), want: { status: 'ready', ignored: [], pressed: ["6 o'clock", 'OK'] } },
   { name: 'only looked around', app: 'Clock', events: number([clock, tap('Alarm', 'tab'), screen('Alarm', ['Add alarm', ...TABS]), tap('Clock', 'tab'), clock]), want: { status: ['clarify', 'unsupported'] } },
 ]
 

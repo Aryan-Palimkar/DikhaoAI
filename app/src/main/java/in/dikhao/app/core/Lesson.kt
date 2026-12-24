@@ -5,7 +5,12 @@ import org.json.JSONObject
 
 typealias Words = Map<String, String>
 
-data class Action(val types: Boolean, val target: Target)
+/**
+ * [after] is what the teacher's screen showed next, because phones do not report every press.
+ * [below] means the teacher had to scroll to reach it.
+ * [tab] is the tab the teacher was on, so a learner on another tab can be sent there at once.
+ */
+data class Action(val types: Boolean, val target: Target, val after: Set<String> = emptySet(), val below: Boolean = false, val tab: Target? = null)
 data class Step(val say: Words, val why: Words, val actions: List<Action>)
 
 data class Lesson(
@@ -25,7 +30,7 @@ data class Lesson(
         .put("goal", JSONObject(goal)).put("success", JSONObject(success))
         .put("steps", JSONArray(steps.map { s ->
             JSONObject().put("say", JSONObject(s.say)).put("why", JSONObject(s.why)).put("actions", JSONArray(s.actions.map { a ->
-                JSONObject().put("types", a.types).put("label", a.target.label).put("id", a.target.id).put("role", a.target.role.name).put("nth", a.target.nth).put("symbol", a.target.symbol)
+                a.target.toJson().put("types", a.types).put("tab", a.tab?.toJson()).put("after", JSONArray(a.after.toList())).put("below", a.below)
             }))
         }))
         .put("leftOut", JSONArray(leftOut.map { JSONObject(it) }))
@@ -38,7 +43,7 @@ data class Lesson(
                 o.getString("id"), o.getString("app"), o.getString("appName"), words(o.getJSONObject("goal")), words(o.getJSONObject("success")),
                 o.getJSONArray("steps").objects().map { s ->
                     Step(words(s.getJSONObject("say")), words(s.getJSONObject("why")), s.getJSONArray("actions").objects().map { a ->
-                        Action(a.getBoolean("types"), Target(a.getString("label"), a.getString("id"), Role.valueOf(a.getString("role")), a.getInt("nth"), a.optBoolean("symbol")))
+                        Action(a.getBoolean("types"), target(a), a.optJSONArray("after")?.strings().orEmpty().toSet(), a.optBoolean("below"), a.optJSONObject("tab")?.let(::target))
                     })
                 },
                 o.getJSONArray("leftOut").objects().map(::words), o.getJSONArray("finish").strings().toSet(), o.optInt("timesAlone"),
@@ -52,3 +57,6 @@ fun JSONArray.objects(): List<JSONObject> = List(length()) { getJSONObject(it) }
 fun JSONArray.strings(): List<String> = List(length()) { getString(it) }
 
 fun Words.inLanguage(language: String) = this[language] ?: this["en"] ?: values.firstOrNull().orEmpty()
+
+private fun Target.toJson() = JSONObject().put("label", label).put("id", id).put("role", role.name).put("nth", nth).put("symbol", symbol).put("forAi", forAi)
+private fun target(o: JSONObject) = Target(o.getString("label"), o.getString("id"), Role.valueOf(o.getString("role")), o.getInt("nth"), o.optBoolean("symbol"), o.optString("forAi", o.getString("label")))

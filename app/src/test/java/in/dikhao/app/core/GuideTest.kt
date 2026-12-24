@@ -164,6 +164,22 @@ class GuideTest {
         assertEquals("5", (k.look(pad("0"), 1700) as Cue.Point).control.label)
     }
 
+    @Test fun sendsHerToTheTeachersTabWithoutTheAi() {
+        val lesson = contact.copy(steps = listOf(Step(say("create"), say(""), listOf(Action(false, t("Create contact"), tab = t("Contacts", Role.TAB))))) + contact.steps.drop(1))
+        assertEquals(lesson, Lesson.fromJson(lesson.toJson()))
+        val k = Guide(lesson, "hi")
+        assertEquals("the app opened on another tab", "Contacts", (k.look(organize(), 1000) as Cue.Point).control.label)
+        k.onTap(t("Contacts", Role.TAB), 1500)
+        assertEquals("create", (k.look(people(), 2000) as Cue.Point).say)
+    }
+
+    @Test fun skipsAWelcomeScreenThatDoesNotComeAgain() {
+        val lesson = contact.copy(steps = listOf(Step(say("next"), say(""), listOf(Action(false, t("Next"))))) + contact.steps)
+        val k = Guide(lesson, "hi")
+        k.look(people(), 1000)
+        assertEquals("create", (k.look(people(), 1700) as Cue.Point).say)
+    }
+
     @Test fun aSlowScreenGetsTimeToLoad() {
         point(people()); g.onTap(t("Create contact"), now)
         val blank = Screen("c", "", emptyList())
@@ -291,6 +307,68 @@ class RecorderTest {
         assertEquals(setOf("Edit contact", "Call", "Text", "Video"), lesson.finish)
     }
 
+    private val alarms = Screen("c", "Alarm", listOf(b("8:30 AM"), b("Add alarm"), b("Clock", Role.TAB), b("Timer", Role.TAB)))
+    private fun picker(hour: String) = Screen("c", "", (1..12).map { b("$it o'clock", on = "$it" == hour) } + listOf(b("AM"), b("PM"), b("Cancel"), b("OK")))
+    private fun minutes(hour: String) = Screen("c", "", listOf(b("$hour o'clock")) + (0..11).map { b("${it * 5} minutes") } + listOf(b("AM"), b("PM"), b("Cancel"), b("OK")))
+    private val set = Screen("c", "Alarm", listOf(b("6:00 AM"), b("Delete"), b("Sunday"), b("Monday"), b("Add alarm"), b("Clock", Role.TAB), b("Timer", Role.TAB)))
+
+    private fun alarmLesson(): Lesson {
+        val r = Recorder("c", "Clock")
+        r.onScreen(alarms, 0); r.onTap(t("Add alarm")); r.onScreen(picker("1"), 1000); r.onScreen(minutes("6"), 3000); r.onScreen(set, 5000)
+        assertEquals(listOf("screen", "tap", "screen", "missed", "screen", "missed", "screen"), r.request(listOf("hi")).getJSONArray("events").objects().map { it.getString("kind") })
+        val a = answer(listOf("E2"), listOf("E4"), listOf("E6")).put("pressed", org.json.JSONArray(listOf(JSONObject(mapOf("id" to "E4", "label" to "6 o'clock")), JSONObject(mapOf("id" to "E6", "label" to "OK")))))
+        assertNull("a button that was not there", r.lessonFrom(JSONObject(a.toString().replace("\"OK\"", "\"Buy\"")), "id"))
+        return (r.lessonFrom(a, "id") as Recorder.Draft.Ready).lesson
+    }
+
+    @Test fun findsPressesThePhoneDidNotReport() =
+        assertEquals(listOf("Add alarm", "6 o'clock", "OK"), alarmLesson().steps.flatMap { it.actions }.map { it.target.label })
+
+    @Test fun movesOnWhenHerPressIsNotReported() {
+        val g = Guide(alarmLesson(), "hi")
+        fun at(s: Screen, now: Long) = g.look(s, now)
+        at(alarms, 1000); g.onTap(t("Add alarm"), 1500)
+        at(picker("1"), 2000); assertEquals("6 o'clock", (at(picker("1"), 2500) as Cue.Point).control.label)
+        at(minutes("6"), 3000); assertEquals("OK", (at(minutes("6"), 3500) as Cue.Point).control.label)
+        assertEquals(Cue.Done, listOf(at(set, 4000), at(set, 4500)).last())
+    }
+
+    @Test fun aWrongHourIsNotMistakenForTheRightOne() {
+        val g = Guide(alarmLesson(), "hi")
+        g.look(alarms, 1000); g.onTap(t("Add alarm"), 1500); g.look(picker("1"), 2000); g.look(picker("1"), 2500)
+        g.look(minutes("7"), 3000)
+        assertEquals(Cue.AskAi, g.look(minutes("7"), 3700))
+    }
+
+    @Test fun dialledNumbersAreOneStepAndNeverRecorded() {
+        val pad = Screen("c", "", (0..9).map { b("$it", Role.KEY) } + b("Phone Number") + b("dial"))
+        val r = Recorder("c", "Phone")
+        r.onScreen(pad, 0); r.onType(t("number", Role.FIELD)); r.onType(t("Phone Number")); r.onType(t("number", Role.FIELD)); r.onTap(t("dial")); r.onScreen(set, 3000)
+        val lesson = (r.lessonFrom(answer(listOf("E2"), listOf("E3")), "id") as Recorder.Draft.Ready).lesson
+        assertEquals(listOf("Phone Number", "dial"), lesson.steps.flatMap { it.actions }.map { it.target.label })
+        val g = Guide(lesson, "hi")
+        g.look(pad, 1000); g.onTap(t("5", Role.KEY), 1500); g.onType(t("Phone Number"), 1510)
+        assertEquals("still dialling", "Phone Number", (g.look(pad, 2500) as Cue.Point).control.label)
+        assertEquals("dial", (g.look(pad, 3600) as Cue.Point).control.label)
+    }
+
+    @Test fun aTapReportedLateIsNotCountedTwice() {
+        val r = Recorder("c", "Clock")
+        r.onScreen(alarms, 0); r.onScreen(picker("1"), 3000); r.onTap(t("Add alarm"), 3200); r.onScreen(set, 6000)
+        assertEquals(listOf("screen", "tap", "screen", "missed", "screen"), r.request(listOf("hi")).getJSONArray("events").objects().map { it.getString("kind") })
+    }
+
+    @Test fun scrollingIsNotAPress() {
+        val r = Recorder("c", "Settings")
+        fun list(vararg n: String) = Screen("c", "", (listOf("Search") + n).map { b(it) }, canScroll = true)
+        r.onScreen(list("Wi-Fi", "Apps", "Battery"), 0); r.onScroll(1000); r.onScreen(list("Battery", "Sound", "Display"), 1100)
+        r.onTap(t("Display")); r.onScreen(Screen("c", "Display", listOf(b("Text"), b("Dark"), b("Back"))), 2000)
+        val lesson = (r.lessonFrom(answer(listOf("E3")), "id") as Recorder.Draft.Ready).lesson
+        assertTrue("remembers that the teacher scrolled", lesson.steps[0].actions[0].below)
+        val g = Guide(lesson, "hi"); g.look(list("Wi-Fi", "Apps", "Battery"), 1000)
+        assertEquals("no AI needed", Cue.Scroll, g.look(list("Wi-Fi", "Apps", "Battery"), 1400))
+    }
+
     @Test fun aRunningClockIsNotANewScreenEverySecond() {
         val r = Recorder("c", "Clock")
         repeat(60) { r.onScreen(Screen("c", "Stopwatch", listOf(b("34:%02d".format(it)), b("Pause"))), it * 1000L) }
@@ -305,6 +383,27 @@ class RecorderTest {
     @Test fun removesPrivateText() {
         assertEquals("Call [typed text] [number]", Private.clean("Call Sunita  98765 43210", listOf("Sunita")))
         assertTrue(Private.isBlocked("com.google.android.apps.nbu.paisa.user")); assertFalse(Private.isBlocked("com.google.android.contacts"))
+    }
+
+    @Test fun onlyTheAppsOwnWordsAreSafe() {
+        val v = Vocabulary(listOf("Save", "End call", "Quick contact for %1\$s", "%1\$s %2\$s", "Call %s from %s", "Mobile"))
+        assertEquals("End call", v.safe("End call"))
+        assertEquals("SAVE", v.safe("SAVE"))
+        assertEquals("Quick contact for [private]", v.safe("Quick contact for Asha"))
+        assertEquals("Call [private] from Mobile", v.safe("Call Asha Rao from Mobile"))
+        assertEquals("[private]", v.safe("Asha Rao"))
+        assertEquals("[private]", v.safe("Mummy, please save the date"))
+    }
+
+    @Test fun namesNeverReachTheAi() {
+        val row = Control("Sunita", role = Role.ITEM, forAi = "[private]")
+        val call = Screen("c", "Sunita", listOf(row, b("End call"), b("Mute")), listOf("Sunita"), titleForAi = "", textsForAi = emptyList())
+        val r = Recorder("c", "Phone").apply { onScreen(call, 0); onTap(Target.of(row, call)); onScreen(people(), 1000) }
+        assertFalse("Sunita" in r.request(listOf("hi")).toString())
+        val lesson = (r.lessonFrom(answer(listOf("E2")), "id") as Recorder.Draft.Ready).lesson
+        assertEquals("the phone itself still knows whom to press", "Sunita", lesson.steps[0].actions[0].target.label)
+        val g = Guide(lesson, "hi"); g.onTap(Target.of(row, call), 1)
+        assertFalse("Sunita" in g.request(call).toString())
     }
 
     @Test fun findsTheRightOneOfTwoButtonsWithTheSameName() {

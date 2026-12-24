@@ -45,6 +45,11 @@ test('never quotes a name the learner cannot see', () => {
   d.steps[2].say.hi = 'शुरू करने वाला गोल बटन दबाइए'
   assert.deepEqual(lessonProblems(d, seen, ['hi', 'en']), [])
 })
+test('is not confused by an apostrophe in a name', () => {
+  const r = request(0)
+  r.screen.controls[3].label = "7 o'clock"
+  assert.deepEqual(rescueProblems({ what: 'wrong_value', do: 'tap', control: 4, resume: 1, say: "'7 o'clock' दबाइए" }, r), [])
+})
 test('refuses Delete unless it was taught', () => assert.match(fix(2, { control: 3 }), /risky/))
 test('keeps a right answer that blames, in kinder words', () => {
   const a = tidyRescue({ do: 'tap', control: 4, resume: 1, say: 'आप गलत जगह हैं' }, request(0))
@@ -69,3 +74,23 @@ test('typing events never carry what was typed', () => {
 })
 for (const [name, body] of Object.entries({ 'no body': null, 'no events': { v: 1, locales: ['hi'], events: [] }, 'an unknown kind': { v: 1, locales: ['hi'], events: [{ id: 'E1', kind: 'x' }] }, 'a made-up language': { v: 1, locales: ['constructor'], events: [{ id: 'E1', kind: 'tap' }] } }))
   test(`refuses ${name}`, () => assert.throws(() => cleanLessonRequest(body)))
+
+test('one button per step, except number keys', () => {
+  assert.match(lesson((d) => { d.steps = [{ events: ['E4', 'E6', 'E7', 'E9'], say, why: say }] }), /a step each/)
+})
+test('a screen that changed by itself needs no explanation', () => {
+  const seen = [...events, { id: 'E11', kind: 'missed' }, { id: 'E12', kind: 'screen', title: 'Timer', buttons: ['Pause'], texts: [] }]
+  assert.deepEqual(lessonProblems(tidyLesson({ ...good(), pressed: [{ id: 'E11', label: '' }] }, seen), seen, ['hi', 'en']), [])
+})
+test('a slow result is not a second press', () => {
+  const seen = [...events, { id: 'E11', kind: 'missed' }, { id: 'E12', kind: 'screen', title: 'Timer', buttons: ['Pause'], texts: [] }]
+  const d = good()
+  d.steps.push({ events: ['E11'], say, why: say })
+  assert.equal(tidyLesson({ ...d, pressed: [{ id: 'E11', label: 'Start' }] }, seen).steps.length, 3)
+})
+test('a missed press must be a button that was there', () => {
+  const seen = [{ id: 'E1', kind: 'screen', title: '', buttons: ['Cancel', 'OK'], texts: [] }, { id: 'E2', kind: 'missed' }, { id: 'E3', kind: 'screen', title: 'Alarm', buttons: ['6:00 AM'], texts: [] }]
+  const draft = (label) => ({ ...good(), steps: [{ events: ['E2'], say, why: say }], ignored: [], pressed: [{ id: 'E2', label }] })
+  assert.deepEqual(lessonProblems(draft('OK'), seen, ['hi', 'en']), [])
+  assert.match(lessonProblems(draft('Save'), seen, ['hi', 'en']).join(), /must be one of the buttons/)
+})

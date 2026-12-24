@@ -71,6 +71,7 @@ object Dikhao {
         page = Page.Thinking
         val mine = ++asked
         val request = recorder.request(listOf("hi", "en"))
+        if (BuildConfig.DEBUG) android.util.Log.i("DIKHAO", "sent $request")
         Ai.lesson(request) { answer ->
             if (mine != asked || page != Page.Thinking) return@lesson
             page = when (val draft = answer?.let { runCatching { recorder.lessonFrom(it, UUID.randomUUID().toString()) }.getOrNull() }) {
@@ -119,6 +120,7 @@ object Dikhao {
             when (e.getString("kind")) {
                 "tap" -> "• ${t("दबाया", "Pressed")}: ${e.getString("label")}"
                 "type" -> "• ${t("कुछ लिखा", "Typed something in")}: ${e.getString("label")}"
+                "missed" -> "• ${t("कुछ दबाया, पर फ़ोन ने नाम नहीं बताया", "Something was pressed, but the phone did not say what")}"
                 else -> "• ${t("स्क्रीन", "Screen")}: ${e.getString("title").ifEmpty { "–" }}"
             }
         }

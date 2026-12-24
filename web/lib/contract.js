@@ -31,7 +31,11 @@ export function cleanLessonRequest(body) {
     need(e?.id === id, `event ${i + 1} must have id ${id}`)
     if (e.kind === 'tap') return { id, kind: 'tap', label: cleanText(e.label) || '[no name]', role: role(e.role), ...(e.symbol === true && { symbol: true }) }
     if (e.kind === 'type') return { id, kind: 'type', field: cleanText(e.label) || '[no name]' }
-    if (e.kind === 'screen') return { id, kind: 'screen', title: cleanText(e.title), buttons: texts(e.buttons, 25), texts: texts(e.texts, 12) }
+    if (e.kind === 'missed') return { id, kind: 'missed' }
+    if (e.kind === 'screen') {
+      const on = texts(e.on, 12)
+      return { id, kind: 'screen', title: cleanText(e.title), buttons: texts(e.buttons, 40), ...(on.length && { on }), texts: texts(e.texts, 12) }
+    }
     throw new BadRequest(`${id} has an unknown kind`)
   })
   return { app: cleanText(body.app, 40), locales, events }
@@ -49,6 +53,11 @@ export const lessonSchema = (locales) => ({
   type: 'object',
   properties: {
     last_screen: { type: 'string', description: 'In English: what the last screen shows, and whether a button that would complete the task, such as Start, Save or Done, is still waiting there' },
+    pressed: {
+      type: 'array',
+      description: 'One entry for each missed event',
+      items: { type: 'object', properties: { id: { type: 'string' }, label: { type: 'string', description: 'The exact button from the screen just before it that explains the change, or empty if the screen changed by itself' } }, required: ['id', 'label'] },
+    },
     status: { type: 'string', enum: ['ready', 'clarify', 'unsupported'] },
     goal: spoken(locales, 'What the learner will be able to do, as a short title. Include the value if one matters.'),
     question: spoken(locales, 'Only for clarify or unsupported: one kind question to the family member. Otherwise empty.'),
@@ -70,15 +79,19 @@ export const lessonSchema = (locales) => ({
     },
     success: spoken(locales, 'What to tell the learner when they finish. Otherwise empty.'),
   },
-  required: ['last_screen', 'status', 'goal', 'question', 'steps', 'ignored', 'success'],
+  required: ['last_screen', 'pressed', 'status', 'goal', 'question', 'steps', 'ignored', 'success'],
 })
 
 /** Models sometimes write "E4, E5" as one ID, or list screens as left out. Neither changes the meaning. */
 export function tidyLesson(draft, events) {
   const split = (list) => (Array.isArray(list) ? list : []).flatMap((id) => String(id).match(/E\d+/g) ?? [String(id)])
   const screens = new Set(events.filter((e) => e.kind === 'screen').map((e) => e.id))
-  draft.steps = (draft.steps ?? []).map((s) => ({ ...s, events: split(s.events) }))
-  draft.ignored = (draft.ignored ?? []).map((x) => ({ ...x, events: split(x.events).filter((id) => !screens.has(id)) })).filter((x) => x.events.length)
+  // A screen that changed by itself is neither a step nor a slip. Nor is a slow result of the button pressed just before.
+  const pressed = (e) => (e.kind === 'missed' ? draft.pressed?.find((p) => p.id === e.id)?.label : e.label)
+  const acts = events.filter((e) => e.kind !== 'screen')
+  const itself = new Set(acts.filter((e, i) => e.kind === 'missed' && (!pressed(e) || (acts[i - 1]?.kind === 'tap' && pressed(e) === acts[i - 1].label))).map((e) => e.id))
+  draft.steps = (draft.steps ?? []).map((s) => ({ ...s, events: split(s.events).filter((id) => !itself.has(id)) })).filter((s) => s.events.length || !itself.size)
+  draft.ignored = (draft.ignored ?? []).map((x) => ({ ...x, events: split(x.events).filter((id) => !screens.has(id) && !itself.has(id)) })).filter((x) => x.events.length)
   return draft
 }
 
@@ -90,7 +103,7 @@ const quoted = (say) => [...String(say).matchAll(/['‘"“]([^'’"”]+)['’"
  */
 export function detours(events) {
   const certain = new Set(), possible = new Set()
-  const look = (e) => JSON.stringify([e.title, e.buttons, e.texts])
+  const look = (e) => JSON.stringify([e.title, e.buttons, e.on, e.texts])
   const acts = events.filter((e) => e.kind !== 'screen')
   acts.forEach((e, i) => { if (e.role === 'tab' && acts[i + 1]?.role === 'tab') certain.add(e.id) })
   events.forEach((from, i) => {
@@ -123,6 +136,8 @@ export function lessonProblems(draft, events, locales) {
     written(s.say, `step ${i + 1} say`)
     written(s.why, `step ${i + 1} why`)
     if (!s.events?.length) out.push(`step ${i + 1} repeats nothing`)
+    const presses = (s.events ?? []).map((id) => byId.get(id)).filter((e) => e && e.kind !== 'type' && e.role !== 'key' && e.role !== 'field')
+    if (presses.length > 1) out.push(`step ${i + 1} asks for ${presses.length} buttons at once; give ${presses.map((e) => e.id).join(' and ')} a step each`)
     if (s.events?.filter((id) => byId.get(id)?.role === 'tab').length > 1) out.push(`step ${i + 1} opens two tabs; ignore the one that was left`)
     for (const id of s.events ?? []) {
       const e = byId.get(id)
@@ -134,11 +149,17 @@ export function lessonProblems(draft, events, locales) {
   })
   if (used.some((id, i) => i && order(id) <= order(used[i - 1]))) out.push('steps repeat an action or are out of order')
   for (const id of detours(events).certain) if (used.includes(id)) out.push(`${id} was undone or left straight away, so it belongs in ignored`)
+  for (const e of events) {
+    if (e.kind !== 'missed' || !used.includes(e.id)) continue
+    const label = draft.pressed?.find((p) => p.id === e.id)?.label
+    const before = events.findLast((x) => x.kind === 'screen' && order(x.id) < order(e.id))
+    if (!before?.buttons.includes(label)) out.push(`pressed for ${e.id} must be one of the buttons on ${before?.id}, exactly as written`)
+  }
   const skipped = new Set((draft.ignored ?? []).flatMap((x) => x.events))
   for (const id of skipped) if (!byId.has(id)) out.push(`ignored ${id} did not happen`)
   for (const e of events) {
     if (e.kind === 'screen') continue
-    if (!used.includes(e.id) && !skipped.has(e.id)) out.push(`${e.id} is neither taught nor ignored`)
+    if (!used.includes(e.id) && !skipped.has(e.id) && e.kind !== 'missed') out.push(`${e.id} is neither taught nor ignored`)
     if (used.includes(e.id) && skipped.has(e.id)) out.push(`${e.id} is both taught and ignored`)
   }
   if (!events.some((e) => e.kind === 'screen' && order(e.id) > order(used.at(-1)))) out.push('no screen was seen after the last step, so the task may not be finished')
@@ -207,7 +228,7 @@ const KIND = {
 /** A right answer in unkind words is still right. Keep what to do and change the words, instead of making the learner wait for another. */
 export function tidyRescue(answer, request) {
   const control = request.screen.controls[answer?.control - 1]
-  if (BLAME.test(answer?.say) && (answer.do === 'go_back' || (answer.do === 'tap' && control && control.label !== '[no name]')))
+  if (BLAME.test(answer?.say) && (answer.do === 'go_back' || (answer.do === 'tap' && control && !control.label.startsWith('['))))
     answer.say = KIND[request.locale](answer.do === 'tap' ? control.label : '')
   // Pressing a taught button means being at its step, whatever number the AI gave.
   const taught = control && request.steps.filter((s) => s.controls.includes(control.label)).sort((a, b) => Math.abs(a.step - request.current) - Math.abs(b.step - request.current))[0]
@@ -230,7 +251,7 @@ export function rescueProblems(answer, request) {
     else {
       if (c.avoid) out.push(`"${c.label}" is risky and was not taught`)
       const named = quoted(answer.say)
-      if (named.length && !c.symbol && c.label !== '[no name]' && !named.includes(c.label.toLowerCase())) out.push(`say names "${named[0]}" but control is "${c.label}"`)
+      if (named.length && !c.symbol && !answer.say.toLowerCase().includes(c.label.toLowerCase()) && !c.label.startsWith('[') && !named.includes(c.label.toLowerCase())) out.push(`say names "${named[0]}" but control is "${c.label}"`)
       if (answer.do === 'type' && c.role !== 'field') out.push('can only type in a field')
     }
   } else if (answer?.do === 'scroll' && !request.screen.canScroll) out.push('this screen does not scroll')
