@@ -14,6 +14,7 @@ import android.os.SystemClock
 import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityNodeInfo
 import android.view.accessibility.AccessibilityWindowInfo
+import `in`.dikhao.app.BuildConfig
 import `in`.dikhao.app.Dikhao
 import `in`.dikhao.app.Dikhao.t
 import `in`.dikhao.app.MainActivity
@@ -40,6 +41,9 @@ class GuideService : AccessibilityService() {
         val hints = PracticeHints(alone)
         var introUntil = 0L
         var warnedUntil = 0L
+        /** She is being asked whether it is done, and there is a button to say yes. */
+        var asked = false
+        var why = ""
         var repeatAt = 0L
     }
 
@@ -117,6 +121,31 @@ class GuideService : AccessibilityService() {
         if (lesson.aiHelp == true && lesson.id != ClockTimer.SAMPLE) Ai.wake()
     }
 
+    private fun practiceButtons(s: Learning) {
+        val stop = Overlay.Button("✕", t("बंद करें", "Stop")) { end(); openDikhao() }
+        val pause = Overlay.Button("Ⅱ", t("रोकें", "Pause")) { pause(s, keepCovers = true); lookNow() }
+        overlay.buttons(listOfNotNull(
+            Overlay.Button("✓", t("हाँ, हो गया", "Yes, it is done"), Overlay.TEAL, label = t("हाँ", "Yes")) { s.guide.saysDone(); lookIn(0) }.takeIf { s.asked },
+            Overlay.Button("?", t("मदद", "Help"), Overlay.TEAL, label = t("मदद", "Help")) { help() }.takeIf { s.alone && !s.asked },
+            Overlay.Button("↻", t("फिर से सुनें", "Say it again")) {
+                val repeat = said.ifBlank { s.lesson.goal.inLanguage(Dikhao.language) }
+                voice.say(repeat, Dikhao.language, preview = true) { state ->
+                    val note = when (state) {
+                        Voice.State.Muted -> t("मीडिया की आवाज़ बढ़ाइए।", "Raise the media volume to hear this.")
+                        Voice.State.Unavailable -> t("भाषा और आवाज़ में आवाज़ जोड़ें।", "Install a voice in Language & voice.")
+                        Voice.State.ScreenReader -> t("स्क्रीन रीडर चालू है।", "Your screen reader is on.")
+                        else -> null
+                    }
+                    if (note != null && session === s && !paused) {
+                        android.widget.Toast.makeText(this, note, android.widget.Toast.LENGTH_SHORT).show()
+                    }
+                }
+                s.repeatAt = SystemClock.elapsedRealtime() + 15_000
+            },
+            pause, stop,
+        ))
+    }
+
     private fun controls(s: Session) {
         val stop = Overlay.Button("✕", t("बंद करें", "Stop")) { end(); openDikhao() }
         val pause = Overlay.Button("Ⅱ", t("रोकें", "Pause")) { pause(s, keepCovers = true); lookNow() }
@@ -130,25 +159,7 @@ class GuideService : AccessibilityService() {
                 overlay.buttons(listOf(Overlay.Button("✓", t("पूरा हुआ", "Finished"), Overlay.TEAL, label = t("पूरा", "Done")) { finishTeaching() }, pause, stop))
             }
             is Learning -> {
-                overlay.buttons(listOfNotNull(
-                    Overlay.Button("?", t("मदद", "Help"), Overlay.TEAL, label = t("मदद", "Help")) { help() }.takeIf { s.alone },
-                    Overlay.Button("↻", t("फिर से सुनें", "Say it again")) {
-                        val repeat = said.ifBlank { s.lesson.goal.inLanguage(Dikhao.language) }
-                        voice.say(repeat, Dikhao.language, preview = true) { state ->
-                            val note = when (state) {
-                                Voice.State.Muted -> t("मीडिया की आवाज़ बढ़ाइए।", "Raise the media volume to hear this.")
-                                Voice.State.Unavailable -> t("भाषा और आवाज़ में आवाज़ जोड़ें।", "Install a voice in Language & voice.")
-                                Voice.State.ScreenReader -> t("स्क्रीन रीडर चालू है।", "Your screen reader is on.")
-                                else -> null
-                            }
-                            if (note != null && session === s && !paused) {
-                                android.widget.Toast.makeText(this, note, android.widget.Toast.LENGTH_SHORT).show()
-                            }
-                        }
-                        s.repeatAt = SystemClock.elapsedRealtime() + 15_000
-                    },
-                    pause, stop,
-                ))
+                practiceButtons(s)
                 if (s.alone) {
                     s.introUntil = SystemClock.elapsedRealtime() + 4500
                     val text = s.lesson.goal.inLanguage(Dikhao.language) + "\n" + t("मदद चाहिए तो ? दबाइए।", "Press ? if you want help.")
@@ -349,7 +360,9 @@ class GuideService : AccessibilityService() {
         val cue = s.guide.look(now, clock)
         // Words count too, such as the time she is setting.
         overlay.around = now.controls + now.words.map { Control("", "", Role.ITEM, left = 0, top = it.top, right = resources.displayMetrics.widthPixels, bottom = it.bottom) }
+        if (s.guide.asksIfDone != s.asked) { s.asked = s.guide.asksIfDone; practiceButtons(s) }
         val blocked = s.guide.covered(now)
+        if (BuildConfig.DEBUG) (if (blocked.isEmpty()) "" else s.guide.whyCovered(now)).let { if (it != s.why) { s.why = it; android.util.Log.i("DIKHAO", "send " + it.ifEmpty { "free" }) } }
         overlay.cover(blocked, t("अभी मत भेजिए", "Do not send yet")) {
             val why = s.guide.notFor()
             s.hints.request()
@@ -360,7 +373,7 @@ class GuideService : AccessibilityService() {
         // Long enough to read why Send is covered. It ends as soon as nothing is covered any more.
         if (blocked.isNotEmpty() && clock < s.warnedUntil && cue != Cue.Done) return
         if (cue is Cue.Point || cue is Cue.Say || cue == Cue.Scroll) {
-            val safety = blocked.isNotEmpty() || (s.lesson.person != null && cue is Cue.Say)
+            val safety = s.asked || blocked.isNotEmpty() || (s.lesson.person != null && cue is Cue.Say)
             val lost = cue is Cue.Point && cue.step == null || cue is Cue.Say && cue.goBack
             if (!s.hints.show(cue, clock, safety, lost)) {
                 if (clock >= s.introUntil) { overlay.clear(); said = "" }
@@ -459,7 +472,7 @@ class GuideService : AccessibilityService() {
     private fun phoneAsks(s: Session) {
         awaySince = null
         if (s is Teaching) touches.stop()
-        if (screen != null) { screen = null; overlay.hide(); voice.stop(); if (s is Learning) { s.guide.interrupt(); s.hints.moved() } }
+        if (screen != null) { screen = null; overlay.hide(); voice.stop(); if (s is Learning) { s.guide.interrupt(leftTheApp = true); s.hints.moved() } }
         if (s !is Learning) return
         val text = t("फ़ोन आपसे कुछ पूछ रहा है। पढ़कर खुद चुनिए, या घर में किसी से पूछ लीजिए।", "Your phone is asking you something. Read it and choose, or ask someone at home.")
         overlay.show(text); speak(text)

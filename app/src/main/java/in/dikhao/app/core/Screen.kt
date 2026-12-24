@@ -72,7 +72,7 @@ data class Screen(
         if (requiresRecipientOnScreen && send.isNotEmpty()) {
             // Separate recipient chips are separate nodes, even for “Name” and “+1”.
             val chips = near.filter { w -> send.any { kotlin.math.abs(it - (w.top + w.bottom) / 2) <= height * 0.08 } }
-            if (chips.any { same(it.text, name) } && chips.any { !same(it.text, name) }) return false
+            if (chips.any { same(it.text, name) } && chips.any { !same(it.text, name) && !ownWords(it.text) }) return false
         }
         if (near.any { same(it.text, name) }) return true
         if (requiresRecipientOnScreen) return null
@@ -85,19 +85,22 @@ data class Screen(
         return words.filter { w -> w.bottom <= height * 0.2 || send.any { kotlin.math.abs(it - (w.top + w.bottom) / 2) <= height * 0.08 } }
     }
 
-    /**
-     * Somebody else may be named in the heading or beside the send button. The app's own words, such as "View once", are not names, and neither
-     * are times and whole sentences. [known] is what stood in the heading of the right chat, such as that person's other name.
-     */
-    fun namesSomeoneElse(name: String, known: Set<String>) = nearSend().any { w ->
+    /** Words of the app itself, such as "View once", are never a name. */
+    private fun ownWords(text: String): Boolean {
+        fun own(shown: String, sent: String) = Vocabulary.HIDDEN !in sent && same(shown, text)
+        return textsForAi.any { own(it, it) } || controls.any { c -> own(c.label, c.forAi) || c.within.any { own(it, c.forAi) } }
+    }
+
+    /** Somebody else is named in the heading or beside the send button: one of [others], a number of people, or a phone number. */
+    fun namesSomeoneElse(name: String, others: Set<String>) = nearSend().any { w ->
         val text = w.text.trim()
-        fun apps(shown: String, sent: String) = Vocabulary.HIDDEN !in sent && same(shown, text)
-        when {
-            same(text, name) || known.any { same(it, text) } || textsForAi.any { apps(it, it) } || controls.any { c -> apps(c.label, c.forAi) || c.within.any { apps(it, c.forAi) } } -> false
-            OTHERS.containsMatchIn(text) -> true
-            text.none(Char::isLetter) -> text.count(Char::isDigit) >= 6
-            else -> text.split(' ').size <= 3 && !(holds(text, name) && !MORE.containsMatchIn(text))
-        }
+        !same(text, name) && !ownWords(text) && (others.any { same(it, text) } || OTHERS.containsMatchIn(text) || text.none(Char::isLetter) && text.count(Char::isDigit) >= 6)
+    }
+    /** A short text beside the send button that may be a name, such as this person's other name. It is read out, so that she can judge. */
+    fun unknownBesideSend(name: String, known: Set<String>): String? {
+        val send = sendButtons.map { (it.top + it.bottom) / 2 }
+        return words.filter { w -> send.any { kotlin.math.abs(it - (w.top + w.bottom) / 2) <= height * 0.08 } }.map { it.text.trim() }
+            .firstOrNull { t -> t.length in 3..40 && t.any(Char::isLetter) && t.split(' ').size <= 3 && !same(t, name) && known.none { same(it, t) } && !ownWords(t) }
     }
     val heading: Set<String> get() = words.filter { it.bottom <= height * 0.2 }.map { it.text.trim() }.toSet()
 

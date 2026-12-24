@@ -101,12 +101,12 @@ class Guide(
     private val sends get() = lastAction.target.let { t -> !lastAction.any && !lastAction.types && Screen("", "", emptyList()).sends(Control(t.label, t.id, t.role, symbol = t.symbol)) }
 
     /** Never carry a rescue or a recipient check across an interruption. */
-    fun interrupt() {
+    /** [leftTheApp] means that something else came to the front, so nothing can have changed in the app itself. After a pause it can. */
+    fun interrupt(leftTheApp: Boolean = false) {
         timer?.interrupt()
         asking = null
         wayBack = null
-        rightPerson = false
-        tapsOff = true
+        if (!leftTheApp) rightPerson = false
         steadyShape = ""
         missingSince = null
         home = null
@@ -123,6 +123,8 @@ class Guide(
 
     fun onTap(target: Target, now: Long) {
         timer?.press(target, now)
+        // She chose somebody else.
+        if (lesson.person != null && seen?.let { s -> (target.find(s)?.let(::nameOf) ?: target.label) in others } == true) rightPerson = false
         recent.addLast(target.forAi); if (recent.size > 6) recent.removeFirst()
         movedAt = now
         missingSince = null
@@ -178,6 +180,7 @@ class Guide(
     }
 
     fun look(screen: Screen, now: Long): Cue {
+        asksIfDone = false
         timer?.look(screen, now, language)?.let {
             asking = null
             wayBack = null
@@ -189,8 +192,13 @@ class Guide(
             othersToo = only == false
             if (only == true && screen.isHeadedBy(name)) theirNames = screen.heading
             val personStep = path.indexOfFirst { it.action.target.label == name }
+            val list = screen.controls.filter { it.role == Role.ITEM && !it.symbol && Vocabulary.HIDDEN in it.forAi }
+            // A page where people are chosen: that person's own row is on it, among others.
+            val choosing = list.size > 1 && list.any { it.isAbout(name) } && !screen.isHeadedBy(name)
+            if (choosing) others = (others + list.filterNot { it.isAbout(name) }.map(::nameOf)).take(300).toSet() - theirNames
             when {
-                only == true -> { rightPerson = at >= personStep; tapsOff = false; theirChat = screen.labels }
+                only == true -> { rightPerson = at >= personStep; theirChat = screen.labels }
+                choosing || screen.heading.any { it in others } -> rightPerson = false
                 // Someone else too, or back at the list, or in a chat that looks the same but has another heading.
                 only == false || at <= personStep || people?.let { alike(it, screen.labels) >= 0.5 } == true || theirChat?.let { alike(it, screen.labels) >= 0.6 } == true -> rightPerson = false
             }
@@ -204,7 +212,10 @@ class Guide(
         if (cue is Cue.Point && cue.control in covered(screen)) return Cue.Say(notFor())
         // The name is not on this page, but nothing has changed since it was. Ask her to look as well.
         if (cue is Cue.Point && lesson.person != null && cue.control in screen.sendButtons && screen.isOnlyFor(lesson.person!!) == null)
-            return cue.copy(say = cue.say + if (language == "hi") " पहले देख लीजिए कि यह '${lesson.person}' के लिए है।" else " First check that it is for '${lesson.person}'.")
+            return cue.copy(say = cue.say + screen.unknownBesideSend(lesson.person!!, theirNames).let { shown ->
+                if (shown != null) if (language == "hi") " यहाँ '$shown' लिखा है। यह '${lesson.person}' ही हो, तभी भेजिए।" else " It says '$shown' here. Send only if that is '${lesson.person}'."
+                else if (language == "hi") " पहले देख लीजिए कि यह '${lesson.person}' के लिए है।" else " First check that it is for '${lesson.person}'."
+            })
         return cue
     }
 
@@ -213,19 +224,24 @@ class Guide(
     private var theirChat: Set<String>? = null
     /** What else stood in the heading of that person's chat, such as a user name. */
     private var theirNames: Set<String> = emptySet()
-    /** She pressed something the lesson does not have since that person was last seen, so it could be somebody else by now. */
-    private var tapsOff = false
+    /** Other people seen where someone is chosen. Kept only while this lesson runs. */
+    private var others: Set<String> = emptySet()
+    private fun nameOf(row: Control) = (row.within.firstOrNull() ?: row.label.substringBefore(',')).trim()
 
     /**
      * Send buttons to cover, because this may not go to the right person, or not only to them.
-     * Many photo pages name nobody. One that was opened straight from that person's chat is trusted, or she could never go on.
-     * It stops being trusted after any other press, a pause, being back at the list, or when it seems to name someone else.
+     * Many photo pages name nobody, or show words that nobody can place. So once her chat with that person was seen, it is remembered, whatever
+     * she presses on the photo page. It is forgotten when there is a sign of someone else: the list of people, another chat, another name, or a
+     * number of others. Also after a pause, because nobody was watching then.
      */
     fun covered(screen: Screen): List<Control> {
         val name = lesson.person ?: return emptyList()
-        val sure = screen.isOnlyFor(name) ?: (rightPerson && !tapsOff && !screen.namesSomeoneElse(name, theirNames))
+        val sure = screen.isOnlyFor(name) ?: (rightPerson && !screen.namesSomeoneElse(name, others))
         return if (sure) emptyList() else screen.sendButtons
     }
+
+    /** For finding faults. Holds no names. */
+    fun whyCovered(screen: Screen) = "only=${screen.isOnlyFor(lesson.person.orEmpty())} remembered=$rightPerson otherNamed=${screen.namesSomeoneElse(lesson.person.orEmpty(), others)} step=${at + 1}/${path.size}"
 
     /** Said when a covered send button is pressed while the lesson is paused. */
     fun notWhilePaused(): String = lesson.person.orEmpty().let { if (language == "hi") "यह पाठ सिर्फ़ '$it' के लिए है। किसी और को भेजना हो, तो पहले ✕ दबाकर पाठ बंद कीजिए।" else "This lesson is only for '$it'. To send to someone else, close the lesson with ✕ first." }
@@ -495,11 +511,15 @@ class Guide(
         return null
     }
 
+    /** Only she can tell whether it is done. Her yes ends the lesson: see [saysDone]. */
+    var asksIfDone = false; private set
+    fun saysDone() { if (asksIfDone) seen?.let(::finish) }
+
     private fun didItWork() = Cue.Say(when {
-        sends -> if (language == "hi") "क्या यह चला गया? अगर हाँ, तो काम पूरा है, ✕ दबाइए। अगर नहीं, तो फिर से भेजिए।" else "Did it go? If yes, you are done, so press ✕. If not, please send it again."
-        language == "hi" -> "क्या यह हो गया? अगर हाँ, तो काम पूरा है, ✕ दबाइए। अगर नहीं, तो पिछला काम फिर से कीजिए।"
-        else -> "Did it work? If yes, you are done, so press ✕. If not, please do the last step again."
-    })
+        sends -> if (language == "hi") "क्या यह चला गया? अगर हाँ, तो ✓ दबाइए। अगर नहीं, तो फिर से भेजिए।" else "Did it go? If yes, press ✓. If not, please send it again."
+        language == "hi" -> "क्या यह हो गया? अगर हाँ, तो ✓ दबाइए। अगर नहीं, तो पिछला काम फिर से कीजिए।"
+        else -> "Did it work? If yes, press ✓. If not, please do the last step again."
+    }).also { asksIfDone = true }
 
     private fun alreadySo() = Cue.Say(if (language == "hi") "यह पहले से ही ऐसा है। आपको कुछ दबाने की ज़रूरत नहीं। ✕ दबाकर पाठ बंद कीजिए।" else "This is already set. You do not need to press anything. Press ✕ to close the lesson.")
 
@@ -753,7 +773,6 @@ class Guide(
     private fun leavePath() {
         if (!astray) detours++
         astray = true
-        tapsOff = true
     }
 
     /** Asks as soon as the screen has stopped changing. A slow phone gets longer to load. */

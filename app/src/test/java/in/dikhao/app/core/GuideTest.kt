@@ -543,14 +543,16 @@ class OnePersonTest {
     /**
      * This test used to want Send covered on a photo page that names nobody at all. The photo pages of WhatsApp and Instagram often do not,
      * so the learner was told to go back for ever. Opened straight from the right chat such a page is trusted again, with a spoken reminder.
-     * Everything that speaks against it still covers Send: another name, one more person, another press, a pause, or an unknown start.
+     * What speaks for someone else still covers Send: another person seen in the list, one more person, another chat, a pause, or an unknown start.
+     * In real use Send was also covered after "View once" was pressed and for a user name that nobody could place. Neither says that the person
+     * changed, and there was no way on, so the chat is remembered now and an unknown name is read out instead.
      */
     @Test fun socialAppsCoverSendWhenAnythingSpeaksAgainstTheRecipient() {
         for (app in listOf("com.whatsapp", "com.whatsapp.w4b", "com.instagram.android")) {
             fun page(vararg chips: String) = preview(*chips).copy(app = app)
             val g = Guide(taught().copy(app = app), "en")
             toPreview(g)
-            for (chips in listOf(listOf("Asha"), listOf("Asha Rao"), listOf("asha_99"), listOf("Sunita", "Asha"), listOf("Sunita", "+1"), listOf("+1"), listOf("Sunita and 2 others")))
+            for (chips in listOf(listOf("Asha"), listOf("Sunita", "Asha"), listOf("Sunita", "Asha Rao"), listOf("Sunita", "+1"), listOf("+1"), listOf("Sunita and 2 others")))
                 assertEquals("$app $chips", listOf(send), g.covered(page(*chips.toTypedArray())))
             assertEquals("a chat headed by someone else", listOf(send), g.covered(page().copy(words = listOf(Word("Asha", 100, 160)))))
             assertTrue(g.covered(page("Sunita")).isEmpty())
@@ -558,8 +560,15 @@ class OnePersonTest {
             assertTrue("the app's own words are no names", g.covered(page("Crop", "0:15")).isEmpty())
             assertTrue("First check that it is for 'Sunita'" in (g.at(page()) as Cue.Point).say)
 
+            assertTrue("an unknown name", g.covered(page("sunita_99")).isEmpty())
+            assertTrue("It says 'sunita_99' here. Send only if that is 'Sunita'" in (g.at(page("sunita_99")) as Cue.Point).say)
+
             g.press("Crop", page()); g.look(page(), now)
-            assertEquals("after another press", listOf(send), g.covered(page()))
+            assertTrue("a press on the photo page changes nobody", g.covered(page()).isEmpty())
+            val left = Guide(taught().copy(app = app), "en"); toPreview(left); left.interrupt(leftTheApp = true)
+            assertTrue("after a question from the phone", left.covered(page()).isEmpty())
+            g.at(chats("Asha", "Sunita").copy(app = app)); g.at(page())
+            assertEquals("back at the list", listOf(send), g.covered(page()))
             assertEquals("an unknown start", listOf(send), Guide(taught().copy(app = app), "en").apply { at(page()) }.covered(page()))
             val paused = Guide(taught().copy(app = app), "en"); toPreview(paused); paused.interrupt()
             assertEquals("after a pause", listOf(send), paused.covered(page()))
@@ -581,11 +590,14 @@ class OnePersonTest {
         g.look(wrong, now); assertEquals(listOf(send), g.covered(wrong))
     }
 
-    @Test fun trustsTheRightChatOnScreensWithoutTheNameUntilSheStrays() {
+    @Test fun trustsTheRightChatOnScreensWithoutTheNameUntilSomeoneElseIsChosen() {
         val g = Guide(taught(), "en"); toPreview(g)
         val bare = preview()
         val cue = g.at(bare) as Cue.Point; assertEquals("Send", cue.control.label); assertTrue("First check that it is for 'Sunita'" in cue.say)
-        g.press("Crop", bare); g.look(bare, now); assertEquals(listOf(send), g.covered(bare))
+        g.press("Crop", bare); g.look(bare, now); assertTrue(g.covered(bare).isEmpty())
+        // Someone else is added from a list of people, and the page itself does not say so.
+        val more = Screen("w", "", listOf(row("Asha"), row("Sunita", on = true), row("Ramesh"), b("Done")), height = 2000)
+        g.look(more, now); g.press("Asha", more); g.look(bare, now); assertEquals(listOf(send), g.covered(bare))
     }
 
     @Test fun worksInAppsThatReportNoPresses() {

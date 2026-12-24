@@ -127,6 +127,9 @@ class ViewOnceTest {
             assertTrue(cue.say, language.second in cue.say); assertFalse(r.g.finished)
             r.press("Camera", chat(old)); assertTrue("begins again", r.see(photos) is Cue.Say)
         }
+        val yes = atSend(chat(old)); yes.g.saysDone(); assertFalse("not asked yet", yes.g.finished)
+        yes.see(chat(old, row("a new line")), 4000); assertTrue(yes.g.asksIfDone)
+        yes.g.saysDone(); assertEquals(Cue.Done, yes.see(chat(old, row("a new line")), 300))
     }
 
     @Test fun noOneElseGetsItAndGoingBackIsNotTheEnd() {
