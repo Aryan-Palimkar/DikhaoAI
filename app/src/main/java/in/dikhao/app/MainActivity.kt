@@ -24,15 +24,19 @@ class MainActivity : ComponentActivity() {
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
+        setIntent(intent)
         receive(intent)
     }
 
     private fun receive(intent: Intent) {
-        val file = when (intent.action) {
-            Intent.ACTION_VIEW -> intent.data
-            Intent.ACTION_SEND -> IntentCompat.getParcelableExtra(intent, Intent.EXTRA_STREAM, Uri::class.java)
-            else -> null
-        } ?: return
-        Dikhao.open(file)
+        val action = intent.action
+        if (action != Intent.ACTION_VIEW && action != Intent.ACTION_SEND) return
+        val file = runCatching {
+            if (intent.type?.substringBefore(';') != "application/json") return@runCatching null
+            if (action == Intent.ACTION_VIEW) intent.data
+            else IntentCompat.getParcelableExtra(intent, Intent.EXTRA_STREAM, Uri::class.java)
+        }.getOrNull()
+        // Pass only the URI. Never forward the incoming intent, its extras or its grant flags.
+        Dikhao.open(file ?: Uri.EMPTY)
     }
 }

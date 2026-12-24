@@ -88,6 +88,7 @@ fun DikhaoApp() = DikhaoTheme {
                 Page.ChooseApp -> ChooseApp()
                 is Page.Consent -> Consent(page)
                 Page.Thinking -> Thinking()
+                Page.Opening -> Thinking(opening = true)
                 is Page.Review -> Review(page)
                 is Page.Problem -> Problem(page)
                 is Page.Message -> Message(page)
@@ -352,11 +353,13 @@ private fun Consent(page: Page.Consent) {
 }
 
 @Composable
-private fun Thinking() = PageFrame(actions = { Second(t("रद्द करें", "Cancel")) { Dikhao.cancel() } }) {
+private fun Thinking(opening: Boolean = false) = PageFrame(actions = { Second(t("रद्द करें", "Cancel")) { Dikhao.cancel() } }) {
     Spacer(Modifier.size(80.dp))
     Column(Modifier.fillMaxWidth(), Arrangement.spacedBy(28.dp), Alignment.CenterHorizontally) {
         Mark(140.dp, breathing = true)
-        Text(t("समझ रही हूँ कि आपने क्या किया…", "Working out what you did…"), style = MaterialTheme.typography.headlineMedium, textAlign = TextAlign.Center)
+        val message = if (opening) t("पाठ जाँच रही हूँ…", "Checking the shared lesson…")
+            else t("समझ रही हूँ कि आपने क्या किया…", "Working out what you did…")
+        Text(message, style = MaterialTheme.typography.headlineMedium, textAlign = TextAlign.Center)
     }
 }
 

@@ -11,6 +11,11 @@ object Shared {
     /** A lesson from elsewhere may never lead to these, whoever sent it. */
     private val DANGEROUS = Regex("\\b(pay|buy|purchase|transfer|uninstall|erase|reset|install|format)\\b|भुगतान|खरीद|अनइंस्टॉल|इंस्टॉल|रीसेट|फ़ॉर्मैट", RegexOption.IGNORE_CASE)
 
+    private val SENSITIVE = Regex(
+        "\\b(otp|pin|password|passcode|banking|upi|delete|remove account|allow access)\\b|" +
+            "पासवर्ड|ओटीपी|भुगतान|पैसे भेज|पैसे पाठव|खाता हट|खाते हट|परवानगी द्या|अनुमति दें", RegexOption.IGNORE_CASE,
+    )
+
     /** Null when a step points at one person or chat. That name is private, and means nothing on another phone. */
     fun write(lesson: Lesson, kind: String): String? {
         val actions = lesson.steps.flatMap { it.actions }
@@ -27,26 +32,37 @@ object Shared {
 
     /** Null when it is not a lesson, or asks for something a lesson should never do. */
     fun read(text: String, id: String): Received? = runCatching {
-        if (text.length > MAX_BYTES) return null
+        if (text.length > MAX_BYTES || text.toByteArray().size > MAX_BYTES) return null
         val o = JSONObject(text)
         if (o.optInt("dikhao") != 1) return null
         val app = o.getString("app")
-        if (!Regex("[A-Za-z0-9_.]{3,120}").matches(app) || Private.isBlocked(app)) return null
+        if (app.length !in 3..120 || !Regex("[A-Za-z][A-Za-z0-9_]*(\\.[A-Za-z][A-Za-z0-9_]*)+").matches(app) ||
+            app == "in.dikhao.app" || Private.isBlocked(app)) return null
         val steps = o.getJSONArray("steps").objects()
         if (steps.size !in 1..40) return null
         val lesson = Lesson(
             id, app, plain(o.getString("appName"), 40), said(o.getJSONObject("goal")), said(o.getJSONObject("success")),
             steps.map { s ->
                 val label = plain(s.getString("label"), 60)
-                if (label.isEmpty() || DANGEROUS.containsMatchIn(label)) return null
-                Step(said(s.getJSONObject("say")), said(s.getJSONObject("why")), listOf(Action(s.getBoolean("types"), Target(label, "", Role.valueOf(s.getString("role")), symbol = s.optBoolean("symbol")), any = s.optBoolean("any"))))
+                if (label.isEmpty() || label == Vocabulary.HIDDEN || label == Target.NO_NAME || unsafe(label)) return null
+                val role = Role.valueOf(s.getString("role"))
+                val original = said(s.getJSONObject("say"))
+                if (original.isEmpty() || original.values.any(::unsafe)) return null
+                // A transferred step is one action. A grouped instruction like "7, then 00" must not play twice.
+                val cue = if (role == Role.KEY && label.length <= 2 && label.all(Char::isDigit))
+                    original + mapOf("hi" to "'$label' दबाइए।", "en" to "Press '$label'.", "mr" to "'$label' दाबा.")
+                else original
+                Step(cue, said(s.getJSONObject("why")), listOf(Action(s.getBoolean("types"), Target(label, "", role, symbol = s.optBoolean("symbol")), any = s.optBoolean("any"))))
             },
             emptyList(), emptySet(), borrowed = true,
         )
-        if (lesson.goal.isEmpty() || lesson.steps.any { it.say.isEmpty() }) return null
+        if (lesson.goal.isEmpty() || lesson.success.isEmpty() || lesson.steps.any { it.say.isEmpty() }) return null
+        val visible = listOf(lesson.goal, lesson.success) + lesson.steps.flatMap { listOf(it.say, it.why) }
+        if (visible.any { it.values.any(::unsafe) }) return null
         Received(o.getString("kind").takeIf { it in KINDS } ?: "", lesson)
     }.getOrNull()
 
+    private fun unsafe(text: String) = DANGEROUS.containsMatchIn(text) || SENSITIVE.containsMatchIn(text)
     private fun plain(text: String, max: Int) = text.replace(Regex("[\\p{Cc}\\p{Cf}\\s]+"), " ").trim().take(max)
     private fun said(o: JSONObject): Words = words(o).filterKeys { it in LANGUAGES }.mapValues { plain(it.value, 240) }.filterValues { it.isNotEmpty() }
 }

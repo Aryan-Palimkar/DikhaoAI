@@ -4,6 +4,9 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.ApplicationInfo
 import android.net.Uri
+import android.os.CancellationSignal
+import android.os.Handler
+import android.os.Looper
 import android.provider.AlarmClock
 import android.provider.MediaStore
 import android.provider.Settings
@@ -13,6 +16,7 @@ import `in`.dikhao.app.core.Shared
 import `in`.dikhao.app.core.inLanguage
 import java.io.File
 import java.util.UUID
+import java.util.concurrent.Executors
 
 /** Sends a lesson as a file, and opens one that was sent. */
 object OtherPhones {
@@ -47,23 +51,61 @@ object OtherPhones {
         data object NotALesson : Opened
     }
 
-    fun open(context: Context, uri: Uri): Opened {
+    private val files = Executors.newFixedThreadPool(2)
+    private val main = Handler(Looper.getMainLooper())
+
+    /** The provider can be slow or remote. Returning to the library cancels its pending review. */
+    fun open(context: Context, uri: Uri, done: (Opened) -> Unit): () -> Unit {
+        val signal = CancellationSignal()
+        var active = true // main thread only
+        lateinit var timeout: Runnable
+        val task = files.submit {
+            val result = runCatching { read(context, uri, signal) }.getOrDefault(Opened.NotALesson)
+            main.post {
+                if (active) {
+                    active = false
+                    main.removeCallbacks(timeout)
+                    done(result)
+                }
+            }
+        }
+        fun cancel() {
+            active = false
+            main.removeCallbacks(timeout)
+            task.cancel(true)
+            signal.cancel()
+        }
+        timeout = Runnable { cancel(); done(Opened.NotALesson) }
+        main.postDelayed(timeout, 12_000)
+        return ::cancel
+    }
+
+    private fun read(context: Context, uri: Uri, signal: CancellationSignal): Opened {
         // Only files another app hands over. A plain path could point at our own.
-        if (uri.scheme != "content") return Opened.NotALesson
-        val text = runCatching {
-            context.contentResolver.openInputStream(uri)?.use { s ->
+        if (uri.scheme != "content" || uri.authority.isNullOrBlank()) return Opened.NotALesson
+        val text = context.contentResolver.openAssetFileDescriptor(uri, "r", signal)?.use { file ->
+            if (file.length > Shared.MAX_BYTES) return Opened.NotALesson
+            file.createInputStream().use { stream ->
                 val bytes = ByteArray(Shared.MAX_BYTES + 1)
                 var n = 0
-                while (n < bytes.size) { val r = s.read(bytes, n, bytes.size - n); if (r < 0) break; n += r }
-                String(bytes, 0, n)
+                while (n < bytes.size) {
+                    signal.throwIfCanceled()
+                    val count = stream.read(bytes, n, bytes.size - n)
+                    if (count < 0) break
+                    if (count == 0) return Opened.NotALesson
+                    n += count
+                }
+                if (n > Shared.MAX_BYTES) return Opened.NotALesson
+                bytes.decodeToString(0, n, throwOnInvalidSequence = true)
             }
-        }.getOrNull() ?: return Opened.NotALesson
+        } ?: return Opened.NotALesson
         val got = Shared.read(text, UUID.randomUUID().toString()) ?: return Opened.NotALesson
         val pm = context.packageManager
         val here = if (pm.getLaunchIntentForPackage(got.lesson.app) != null) got.lesson.app
         else appsFor(context, got.kind).filter { pm.getLaunchIntentForPackage(it) != null }
             .let { all -> all.firstOrNull { runCatching { pm.getApplicationInfo(it, 0).flags and ApplicationInfo.FLAG_SYSTEM != 0 }.getOrDefault(false) } ?: all.firstOrNull() }
             ?: return Opened.NoSuchApp(got.lesson.appName)
+        if (here == context.packageName || `in`.dikhao.app.core.Private.isBlocked(here)) return Opened.NotALesson
         return Opened.Ready(got.lesson.copy(app = here, appName = pm.getApplicationLabel(pm.getApplicationInfo(here, 0)).toString()))
     }
 }

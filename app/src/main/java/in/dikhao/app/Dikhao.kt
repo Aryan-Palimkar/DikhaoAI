@@ -25,6 +25,7 @@ sealed interface Page {
     data object ChooseApp : Page
     data class Consent(val app: String, val preview: String) : Page
     data object Thinking : Page
+    data object Opening : Page
     /** [sent] is what the AI received, or null when the lesson came from another phone. */
     data class Review(val lesson: Lesson, val sent: String?, val sources: List<String> = emptyList()) : Page
     data class Message(val title: String, val text: String) : Page
@@ -115,27 +116,44 @@ object Dikhao {
         }
     }
 
+    private var cancelOpen: (() -> Unit)? = null
+
     fun open(file: Uri) {
         asked++
         recording = null
-        val inUse = page is Page.Language
-        val next = when (val o = OtherPhones.open(context, file)) {
-            is OtherPhones.Opened.Ready -> Page.Review(o.lesson, null)
-            is OtherPhones.Opened.NoSuchApp -> Page.Message(t("यह ऐप इस फ़ोन में नहीं है", "This phone does not have that app"), t("यह पाठ ${o.name} के लिए है। पहले वह ऐप लगाइए, फिर पाठ खोलिए।", "This lesson is for ${o.name}. Install that app first, then open the lesson."))
-            OtherPhones.Opened.NotALesson -> Page.Message(t("यह पाठ नहीं खुला", "This lesson could not be opened"), t("यह फ़ाइल दिखाओ का पाठ नहीं है, या इसमें कुछ ऐसा है जो सुरक्षित नहीं।", "This file is not a Dikhao lesson, or it asks for something unsafe."))
+        cancelOpen?.invoke()
+        if (page == Page.Language) afterLanguage = Page.Opening else page = Page.Opening
+        cancelOpen = OtherPhones.open(context, file) { result ->
+            cancelOpen = null
+            if (page == Page.Opening) page = reviewFile(result)
+            else if (page == Page.Language && afterLanguage == Page.Opening) afterLanguage = reviewFile(result)
         }
-        if (inUse) afterLanguage = next else page = next
     }
+
+    private fun reviewFile(o: OtherPhones.Opened): Page = when (o) {
+        is OtherPhones.Opened.Ready -> Page.Review(o.lesson, null)
+        is OtherPhones.Opened.NoSuchApp -> Page.Message(t("यह ऐप इस फ़ोन में नहीं है", "This phone does not have that app"), t("यह पाठ ${o.name} के लिए है। पहले वह ऐप लगाइए, फिर पाठ खोलिए।", "This lesson is for ${o.name}. Install that app first, then open the lesson."))
+        OtherPhones.Opened.NotALesson -> Page.Message(t("यह पाठ नहीं खुला", "This lesson could not be opened"), t("यह फ़ाइल दिखाओ का पाठ नहीं है, या इसमें कुछ ऐसा है जो सुरक्षित नहीं।", "This file is not a Dikhao lesson, or it asks for something unsafe."))
+    }
+
     /** Where to go once a new user has chosen a language. */
     var afterLanguage: Page = Page.Home
 
     fun send(lesson: Lesson, from: Context) {
-        val share = OtherPhones.send(context, lesson, language)
-        if (share != null) from.startActivity(share)
-        else page = Page.Message(t("यह पाठ नहीं भेज सकते", "This lesson cannot be sent"), t("यह किसी एक नाम या चैट के लिए है। वह दूसरे फ़ोन पर नहीं होगी।", "It is for one particular person or chat, which another phone will not have."))
+        val started = runCatching {
+            val share = OtherPhones.send(context, lesson, language) ?: return@runCatching false
+            from.startActivity(share)
+            true
+        }.getOrDefault(false)
+        if (!started) page = Page.Message(t("यह पाठ नहीं भेज सकते", "This lesson cannot be sent"),
+            t("निजी जानकारी वाले पाठ इसी फ़ोन पर रहते हैं। दूसरा पाठ चुनिए या बाद में कोशिश कीजिए।",
+                "Personal lessons stay on this phone. Choose another lesson or try again later."))
     }
 
     fun cancel() {
+        cancelOpen?.invoke()
+        cancelOpen = null
+        afterLanguage = Page.Home
         asked++
         recording = null
         page = ((page as? Page.Access)?.then as? Page.Ready) ?: Page.Home
