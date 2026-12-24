@@ -5,7 +5,7 @@ package `in`.dikhao.app.core
  * Never infer completion from a familiar group of buttons, or from a timer already running.
  */
 internal class ClockTimer private constructor(
-    private val digits: String,
+    val digits: String,
     private val firstKey: Int,
     private val startStep: Int,
 ) {
@@ -15,7 +15,7 @@ internal class ClockTimer private constructor(
     private var readings = emptyList<Int>()
     private var readAt = 0L
     private var changedAt: Long? = null
-    private var seenKeypad = false
+    private var seenTimer = false
     private var correcting = false
     var wrongTurns = 0; private set
 
@@ -44,7 +44,7 @@ internal class ClockTimer private constructor(
         val entry = screen.timerEntry
         if (changedAt?.let { now - it < 180 } == true) return Cue.Wait
         if (entry != null) {
-            seenKeypad = true
+            seenTimer = true
             val entered = entry.trimStart('0')
             if (startedAt?.let { now - it < 1500 } == true) return Cue.Wait
             interrupt()
@@ -61,6 +61,7 @@ internal class ClockTimer private constructor(
         }
         readyToStart = false
         if (tab?.on != false && screen.controls.any { it.id == "play_pause" }) {
+            seenTimer = true
             val start = startedAt
             if (start != null && now - start < 30_000) {
                 val elapsed = ((now - start) / 1000).toInt()
@@ -83,7 +84,7 @@ internal class ClockTimer private constructor(
         }
         if (tab != null && !tab.on) {
             interrupt()
-            return point(tab, t("'${tab.label}' दबाइए।", "Press '${tab.label}'."), if (seenKeypad) null else 0)
+            return point(tab, t("'${tab.label}' दबाइए।", "Press '${tab.label}'."), if (seenTimer) null else 0)
         }
         if (startedAt?.let { now - it < 6000 } == true) return Cue.Wait
         // An unrecognised dialog may need the general rescue flow.

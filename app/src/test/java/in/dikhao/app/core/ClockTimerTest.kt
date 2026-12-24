@@ -14,6 +14,41 @@ class ClockTimerTest {
     private val running = Screen(ClockTimer.APP, "Timer", listOf(timer, Control("Pause", "play_pause"),
         Control("Add timer", "fab")), timerReadings = listOf(120))
 
+    @Test fun leavingTheTimerListAndEnteringTheWrongDigitAreTwoSeparateMistakes() {
+        val other = Screen(ClockTimer.APP, "Stopwatch", listOf(timer.copy(on = false)))
+        guide.look(other, 100)
+        assertEquals(0, guide.wrongTurns)
+        guide.look(running, 500)
+        guide.look(other, 1000)
+        guide.look(other, 1300)
+        guide.look(running, 1600)
+        guide.look(pad.copy(timerEntry = "000005"), 2100)
+        assertEquals(2, guide.wrongTurns)
+    }
+
+    private fun draft(keys: List<String>, end: Screen = running): Recorder.Draft? {
+        val recorder = Recorder(ClockTimer.APP, "Clock")
+        recorder.onScreen(pad, 0)
+        recorder.onTap(Target.of(pad.controls[2], pad))
+        recorder.onScreen(pad.copy(timerEntry = "000002"), 1200)
+        recorder.onTap(Target.of(pad.controls[3], pad))
+        recorder.onScreen(pad.copy(timerEntry = "000200"), 2400)
+        recorder.onTap(Target.of(start, pad))
+        recorder.onScreen(end, 3600)
+        recorder.close()
+        val words = org.json.JSONObject().put("en", "Timer").put("hi", "टाइमर")
+        val step = org.json.JSONObject().put("events", org.json.JSONArray(keys)).put("say", words).put("why", words)
+        return recorder.lessonFrom(org.json.JSONObject().put("status", "ready").put("goal", words)
+            .put("success", words).put("ignored", org.json.JSONArray()).put("steps", org.json.JSONArray().put(step)), "test")
+    }
+
+    @Test fun aTimerLessonMustKeepTheShownDurationAndStartIt() {
+        assertTrue(draft(listOf("E2", "E4", "E6")) is Recorder.Draft.Ready)
+        assertTrue(draft(listOf("E2", "E6")) is Recorder.Draft.Question)
+        assertTrue(draft(listOf("E2", "E4")) is Recorder.Draft.Question)
+        assertTrue(draft(listOf("E2", "E4", "E6"), pad) is Recorder.Draft.Question)
+    }
+
     private fun startTimer() {
         val ready = pad.copy(timerEntry = "000200")
         assertEquals(start, (guide.look(ready, 1000) as Cue.Point).control)

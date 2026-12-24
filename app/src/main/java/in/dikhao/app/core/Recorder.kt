@@ -345,9 +345,23 @@ class Recorder(private val app: String, private val appName: String) {
         val lastTaught = answer.getJSONArray("steps").objects().flatMap { it.getJSONArray("events").strings() }.maxOfOrNull { it.drop(1).toIntOrNull() ?: 0 } ?: 0
         val end = result(lastTaught - 1)
         if (steps.isEmpty() || steps.any { it.actions.isEmpty() } || end == null) return null
-        return Draft.Ready(Lesson(
+        val lesson = Lesson(
             id, app, appName, words(answer.getJSONObject("goal")), words(answer.getJSONObject("success")), steps,
             answer.getJSONArray("ignored").objects().map { words(it.getJSONObject("reason")) }, end.labels, person = person,
-        ))
+        )
+        // A missing digit can turn two minutes into two seconds. Check the proposed path
+        // against the keypad just before Start and the timer list immediately afterwards.
+        if (app == ClockTimer.APP && events.any { it is Event.Tap && it.target.id.startsWith("timer_setup_digit_") }) {
+            val shown = before(lastTaught - 1)?.timerEntry?.trimStart('0')
+            val timer = ClockTimer.from(lesson)
+            if (timer == null || shown != timer.digits ||
+                after(lastTaught - 1).none { it.timerEntry == null && it.controls.any { c -> c.id == "play_pause" } }) {
+                return Draft.Question(mapOf(
+                    "en" to "I couldn’t verify the timer. Please show the full time again, press Start and wait for the countdown before ✓.",
+                    "hi" to "टाइमर की पुष्टि नहीं हो सकी। फिर से पूरा समय डालें, शुरू करें और गिनती घटने के बाद ✓ दबाएँ।",
+                ))
+            }
+        }
+        return Draft.Ready(lesson)
     }
 }
