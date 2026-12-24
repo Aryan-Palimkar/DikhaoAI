@@ -123,8 +123,6 @@ object Dikhao {
     fun understand(recorder: Recorder, app: String) {
         val request = recorder.request(listOf("hi", "en"))
         recording = Recording(recorder, app, request)
-        // For finding faults with a cable. Only what the AI would get, and only in test builds.
-        if (BuildConfig.DEBUG) runCatching { File(context.filesDir, "last-recording.json").writeText(request.toString()) }
         page = Page.Consent(app, readable(request), request.getJSONArray("events").objects().count { it.getString("kind") != "screen" },
             request.getJSONArray("events").objects().count { it.optString("choice") == "own" })
     }

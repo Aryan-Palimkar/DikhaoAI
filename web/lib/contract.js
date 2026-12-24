@@ -82,93 +82,15 @@ export const lessonSchema = (locales) => ({
   required: ['last_screen', 'pressed', 'status', 'goal', 'question', 'steps', 'ignored', 'success'],
 })
 
-const inWords = (text) => String(text).toLowerCase().split(/[^\p{L}\p{M}]+/u).filter((w) => w.length >= 4)
-
-/**
- * The button that fits a press nobody reported, from what came next: a menu that shows it as the present choice, or a page that speaks of the
- * same thing, as "Sending…" does after Send. Null when nothing fits, or more than one does.
- */
-export function likely(events, id) {
-  const i = events.findIndex((e) => e.id === id)
-  const before = events.slice(0, i).findLast((e) => e.kind === 'screen'), next = events.slice(i + 1).find((e) => e.kind === 'screen')
-  if (!before || !next) return null
-  const known = [...new Set(before.buttons)].filter((b) => !b.startsWith('['))
-  const chosen = (next.on ?? []).filter((l) => known.includes(l))
-  if (next.buttons.length <= 6 && chosen.length === 1) return chosen[0]
-  const all = [next.title, ...next.buttons, ...next.texts].filter((l) => l && !before.buttons.includes(l) && !before.texts.includes(l)).flatMap(inWords)
-  // A word that is all over the next page, such as "minutes" on a clock, says nothing about what was pressed.
-  const fresh = all.filter((w) => all.filter((x) => x === w).length <= 3)
-  const same = (w, o) => w === o || w.startsWith(o) || o.startsWith(w)
-  // A name that fits as a whole, such as "Gallery", says more than one with a word in common.
-  const score = (b) => { const own = inWords(b); return fresh.filter((w) => own.some((o) => same(w, o))).length * own.filter((o) => fresh.some((w) => same(w, o))).length / (own.length || 1) }
-  const best = known.filter((b) => !/\d/.test(b)).map((b) => [b, score(b)]).filter(([, n]) => n > 0).sort((a, b) => b[1] - a[1])
-  return best.length && (best.length === 1 || best[0][1] > best[1][1]) ? best[0][0] : null
-}
-
-// A picture has no words on it, so its name is said without quoting it. A private thing is the learner's own choice.
-const PRESS = {
-  hi: (name, picture) => (!name ? 'अपनी पसंद चुनिए।' : picture ? `${name} वाला बटन दबाइए।` : `'${name}' दबाइए।`),
-  en: (name, picture) => (!name ? 'Choose the one you want.' : picture ? `Press the ${name} button.` : `Press '${name}'.`),
-  mr: (name, picture) => (!name ? 'तुमची निवड करा.' : picture ? `${name} चे बटण दाबा.` : `'${name}' दाबा.`),
-}
-
-/**
- * The button meant by a name that was not copied exactly. On a page of things without names that may be sent, such as photos,
- * a name that is nowhere on it can only be one of those.
- */
-function meant(name, buttons) {
-  if (!name || buttons.includes(name)) return name
-  const low = name.toLowerCase().trim()
-  const near = buttons.filter((b) => b.toLowerCase() === low || b.toLowerCase().replace(/^\(|\)$/g, '') === low)
-  return near.length === 1 ? near[0] : buttons.includes('[private]') ? '[private]' : name
-}
-
-/** The learner sees one circle at a time, so a step with two buttons becomes two steps. */
-function oneEach(step, byId, pressed) {
-  const isPress = (id) => { const e = byId.get(id); return e && e.kind !== 'type' && e.role !== 'key' && e.role !== 'field' }
-  if (step.events.filter(isPress).length < 2) return [step]
-  const parts = []
-  for (const id of step.events) if (!parts.length || isPress(id) || isPress(parts.at(-1).at(-1))) parts.push([id]); else parts.at(-1).push(id)
-  return parts.map((events) => {
-    const e = byId.get(events.at(-1)), label = pressed(e) ?? ''
-    if (!isPress(events.at(-1))) return { ...step, events }
-    const name = /^\[/.test(label) ? '' : label.replace(/^\(|\)$/g, '')
-    return { ...step, events, say: Object.fromEntries(Object.keys(step.say ?? {}).map((l) => [l, PRESS[l](name, e.symbol || label.startsWith('('))])) }
-  })
-}
-
 /** Models sometimes write "E4, E5" as one ID, or list screens as left out. Neither changes the meaning. */
 export function tidyLesson(draft, events) {
   const split = (list) => (Array.isArray(list) ? list : []).flatMap((id) => String(id).match(/E\d+/g) ?? [String(id)])
   const screens = new Set(events.filter((e) => e.kind === 'screen').map((e) => e.id))
-  const byId = new Map(events.map((e) => [e.id, e]))
-  for (const p of Array.isArray(draft.pressed) ? draft.pressed : []) {
-    const before = events.findLast((x) => x.kind === 'screen' && order(x.id) < order(p.id))
-    if (before) p.label = meant(p.label, before.buttons)
-  }
-  // A press that nobody reported and the AI forgot to mention would leave a hole in the lesson. Put it back where it happened.
-  if (draft.status === 'ready' && Array.isArray(draft.pressed)) {
-    const told = new Set([...(draft.steps ?? []), ...(draft.ignored ?? [])].flatMap((x) => split(x.events)))
-    for (const e of events) {
-      if (e.kind !== 'missed' || told.has(e.id)) continue
-      const said = draft.pressed.find((p) => p.id === e.id)
-      if (said && !said.label) continue
-      const before = events.findLast((x) => x.kind === 'screen' && order(x.id) < order(e.id))
-      const label = said?.label ?? likely(events, e.id) ?? (before?.buttons.includes('[private]') ? '[private]' : null)
-      if (!label) continue
-      if (!said) draft.pressed.push({ id: e.id, label })
-      const name = label.startsWith('[') ? '' : label.replace(/^\(|\)$/g, '')
-      const words = (of) => Object.fromEntries(Object.keys(draft.goal ?? {}).map((l) => [l, of(l)]))
-      draft.steps.push({ events: [e.id], say: words((l) => PRESS[l](name, label.startsWith('('))), why: words((l) => ({ hi: 'दिखाते समय यह भी किया गया था।', en: 'This was also done while showing the task.', mr: 'दाखवताना हेही केले होते.' })[l]) })
-    }
-    draft.steps.sort((a, b) => order(split(a.events)[0] ?? 'E0') - order(split(b.events)[0] ?? 'E0'))
-  }
   // A screen that changed by itself is neither a step nor a slip. Nor is a slow result of the button pressed just before.
   const pressed = (e) => (e.kind === 'missed' ? draft.pressed?.find((p) => p.id === e.id)?.label : e.label)
   const acts = events.filter((e) => e.kind !== 'screen')
   const itself = new Set(acts.filter((e, i) => e.kind === 'missed' && (!pressed(e) || (acts[i - 1]?.kind === 'tap' && pressed(e) === acts[i - 1].label))).map((e) => e.id))
   draft.steps = (draft.steps ?? []).map((s) => ({ ...s, events: split(s.events).filter((id) => !itself.has(id)) })).filter((s) => s.events.length || !itself.size)
-    .flatMap((s) => oneEach(s, byId, pressed))
   draft.ignored = (draft.ignored ?? []).map((x) => ({ ...x, events: split(x.events).filter((id) => !screens.has(id) && !itself.has(id)) })).filter((x) => x.events.length)
   return draft
 }

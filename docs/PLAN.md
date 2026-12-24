@@ -15,19 +15,12 @@
 ## How the code is split
 
 - `app/.../core`: recorder, lesson and guide. No Android code, so it is all unit tested.
-- `app/.../core/Pages.kt`: lists, names and pages, understood from shape and words only.
 - `app/.../core/Shared.kt`: sending a lesson, and opening one safely.
 - `app/.../phone`: reads the screen, draws the circle, speaks, calls the server.
 - `app/.../ui`: Dikhao's own screens.
 - `web/lib/contract.js`: what may be sent, and the checks on every AI answer.
 - `web/lib/ai.js`: the two prompts and the model calls.
 - `web/test/cases.js`: the demonstrations and screens the AI is scored on.
-
-## Recording rules
-
-- Phones miss presses, and report some late. A press is also known by the page that opens.
-- Compare with the page as it opened, not with the last frame.
-- No press may vanish: it is taught, left out with a reason, or put back.
 
 ## Guidance rules
 
@@ -36,7 +29,6 @@
 - The AI alone cannot declare success, and a result left from last time does not count.
 - Never make her wait for the AI if the phone knows a way back. After 4 seconds, show the best one known. The AI is for what the phone cannot know, such as what a pop-up says.
 - Never circle something that lies under an open list.
-- Do not depend on how an app is built (`Pages.kt`). A list is known by its shape, a person by the heading of the page that opens, and a step by the page it belongs to. Never look for a button on another step's page.
 - Drop an AI answer if the learner has already moved on.
 - Hide everything when the app changes or the session stops.
 - Always show captions, in case the voice is missing or muted.

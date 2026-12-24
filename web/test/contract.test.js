@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { cleanLessonRequest, cleanRescueRequest, cleanText, detours, inLanguage, lessonProblems, likely, rescueProblems, tidyLesson, tidyRescue } from '../lib/contract.js'
+import { cleanLessonRequest, cleanRescueRequest, cleanText, detours, inLanguage, lessonProblems, rescueProblems, tidyLesson, tidyRescue } from '../lib/contract.js'
 import { lessons, rescues } from './cases.js'
 
 const say = { hi: 'क', en: 'x' }
@@ -30,36 +30,6 @@ test('proves the slips in a demonstration', () => {
   assert.deepEqual(slips('timer: wrong time erased, then 7 min').certain, ['E4', 'E6'])
   assert.deepEqual(slips('HARD save a contact, with a detour and a pop-up').certain.sort(), ['E2', 'E4'])
   for (const name of ['HARD save a contact', 'HARD bigger text, deep in Settings']) assert.deepEqual(slips(name), { certain: [], possible: [] })
-})
-test('splits a step with two buttons, and knows a photo without a name', () => {
-  const seen = [
-    { id: 'E1', kind: 'screen', title: '', buttons: ['Close', '[private]'], texts: [] }, { id: 'E2', kind: 'missed' },
-    { id: 'E3', kind: 'screen', title: '', buttons: ['View once', 'Send'], texts: [] }, { id: 'E4', kind: 'missed' },
-    { id: 'E5', kind: 'screen', title: '', buttons: ['View once', 'View twice'], texts: [] }, { id: 'E6', kind: 'tap', label: 'View twice', role: 'item' },
-    { id: 'E7', kind: 'screen', title: '', buttons: ['View twice', 'Send'], texts: [] }]
-  const both = (x) => ({ hi: 'यह करें', en: x })
-  const d = tidyLesson({ status: 'ready', goal: both('g'), success: both('s'), ignored: [], pressed: [{ id: 'E2', label: 'Photo' }, { id: 'E4', label: 'view once' }],
-    steps: [{ events: ['E2'], say: both('Pick a photo'), why: both('w') }, { events: ['E4', 'E6'], say: both('Choose View twice'), why: both('w') }] }, seen)
-  assert.deepEqual(d.pressed.map((p) => p.label), ['[private]', 'View once'])
-  assert.deepEqual(d.steps.map((s) => s.events), [['E2'], ['E4'], ['E6']])
-  assert.equal(d.steps[1].say.en, "Press 'View once'.")
-  assert.deepEqual(lessonProblems(d, seen, ['hi', 'en']), [])
-})
-test('puts back a press the AI forgot', () => {
-  const seen = [{ id: 'E1', kind: 'screen', title: '', buttons: ['Close', '[private]'], texts: [] }, { id: 'E2', kind: 'missed' }, { id: 'E3', kind: 'screen', title: '', buttons: ['Text', 'Send'], texts: [] }, { id: 'E4', kind: 'tap', label: 'Send', role: 'button' }, { id: 'E5', kind: 'screen', title: '', buttons: ['Back'], texts: [] }]
-  const both = (x) => ({ hi: 'यह करें', en: x })
-  const draft = (pressed) => ({ status: 'ready', goal: both('g'), success: both('s'), ignored: [], pressed, steps: [{ events: ['E4'], say: both('Send it'), why: both('w') }] })
-  const d = tidyLesson(draft([]), seen)
-  assert.deepEqual(d.steps.map((s) => [s.events[0], s.say.en]), [['E2', 'Choose the one you want.'], ['E4', 'Send it']])
-  assert.deepEqual(lessonProblems(d, seen, ['hi', 'en']), [])
-  assert.equal(tidyLesson(draft([{ id: 'E2', label: '' }]), seen).steps.length, 1, 'the screen changed by itself')
-})
-test('works out an unreported press from the next screen', async () => {
-  const { lessons } = await import('./cases.js')
-  const { events } = cleanLessonRequest({ v: 1, locales: ['hi'], app: 'x', events: lessons.find((c) => c.name.includes('as really')).events })
-  assert.deepEqual(['E8', 'E10', 'E12', 'E16'].map((id) => likely(events, id)), ['Gallery', null, 'View once', 'Send'])
-  const clock = cleanLessonRequest({ v: 1, locales: ['hi'], app: 'x', events: lessons.find((c) => c.name.includes('alarm, where')).events }).events
-  assert.equal(likely(clock, 'E4'), null, 'a number is never guessed')
 })
 test('tidies joined IDs and listed screens', () => assert.deepEqual(tidyLesson({ steps: [{ events: ['E6, E7'] }], ignored: [{ events: ['E1', 'E2'] }, { events: ['E3'] }] }, events), { steps: [{ events: ['E6', 'E7'] }], ignored: [{ events: ['E2'] }] }))
 test('rejects a missing language', () => assert.match(lesson((d) => { d.steps[0].say = { hi: 'क', en: '' } }), /missing/))

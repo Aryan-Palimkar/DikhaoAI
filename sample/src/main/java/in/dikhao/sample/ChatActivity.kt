@@ -17,7 +17,6 @@ import android.widget.GridView
 import android.widget.LinearLayout
 import android.widget.ListView
 import android.widget.PopupWindow
-import android.widget.ScrollView
 import android.widget.TextView
 
 /** One screen that behaves like an ordinary chat app. Everybody in it is made up, and nothing leaves the phone. */
@@ -73,13 +72,10 @@ class ChatActivity : ComponentActivity() {
     }
 
     private fun chats() = page({ finish() }) {
-        bar(getString(R.string.chats), false, icon("◉", R.string.camera) {}, icon("⌕", R.string.search) {}, icon("+", R.string.new_chat) {})
-        // Drawn by hand and without saying that it is a list, as many new apps do. There is a camera here too, so the two can be mixed up.
-        addView(ScrollView(context).apply {
-            addView(LinearLayout(context).apply {
-                orientation = LinearLayout.VERTICAL
-                people.forEachIndexed { i, p -> addView(person(p, messages.getValue(p).last() + "  ·  ${i + 1}h").apply { isClickable = true; setOnClickListener { chat(p) } }) }
-            })
+        bar(getString(R.string.chats), false, icon("⌕", R.string.search) {}, icon("+", R.string.new_chat) {})
+        addView(ListView(context).apply {
+            adapter = rows(people.size) { person(people[it], messages.getValue(people[it]).last()) }
+            setOnItemClickListener { _, _, i, _ -> chat(people[i]) }
         }, LinearLayout.LayoutParams(-1, 0, 1f))
     }
 
@@ -100,7 +96,6 @@ class ChatActivity : ComponentActivity() {
         addView(LinearLayout(context).apply {
             gravity = Gravity.CENTER_VERTICAL; setPadding(px(8), px(4), px(8), px(4))
             addView(box, LinearLayout.LayoutParams(0, px(56), 1f))
-            addView(icon("◉", R.string.camera) { preview(name, 0, listOf(name)) }, px(52), px(52))
             addView(icon("⊕", R.string.attach) { menu(this, name) }, px(52), px(52))
             addView(send, px(52), px(52))
         })

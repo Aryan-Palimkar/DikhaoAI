@@ -13,7 +13,6 @@ import `in`.dikhao.app.core.Target
 import `in`.dikhao.app.core.Vocabulary
 import `in`.dikhao.app.core.Word
 import `in`.dikhao.app.core.makersName
-import `in`.dikhao.app.core.rowsIn
 import `in`.dikhao.app.core.under
 
 /** Turns Android's view of an app into a simple [Screen], removing private text on the way. */
@@ -40,22 +39,16 @@ class ScreenReader(private val screenHeight: () -> Int) {
             .filter { !it.isEmpty && it.width().toLong() * it.height() < whole.width().toLong() * whole.height() * 0.85 }
             .map { Control("", left = it.left, top = it.top, right = it.right, bottom = it.bottom) }
         val title = nodes.texts.filter { it.second.bottom < screenHeight() * 0.25 }.minByOrNull { it.second.top }?.first ?: ""
-        val rows = rowsIn(nodes.controls)
-        val listed = HashSet<Control>()
         val all = Screen(
             app, clean(title), nodes.controls.map { c ->
                 val sent = clean(c.label).let { if (c.role == Role.KEY) it else safe(it, app) }
                 // It has no name that may be sent, but the app's makers may have said what it does.
-                // A private thing among others of its kind is one of a list, even if the app does not say so.
-                val row = sent == Vocabulary.HIDDEN && c in rows
-                if (row) listed += c
-                val made = if (row) null else if (sent == Vocabulary.HIDDEN || sent == Target.NO_NAME) makersName(c.id, c.role) else null
-                c.copy(label = c.label.replace(SPACES, " ").trim().take(60), forAi = made ?: sent, role = if (row) Role.ITEM else c.role, symbol = c.symbol || made != null)
+                val made = if (sent == Vocabulary.HIDDEN || sent == Target.NO_NAME) makersName(c.id, c.role) else null
+                c.copy(label = c.label.replace(SPACES, " ").trim().take(60), forAi = made ?: sent, symbol = c.symbol || made != null)
             },
             nodes.texts.map { clean(it.first) }.filter { it.isNotEmpty() && it != title }.distinct(), nodes.scrolls,
             safe(clean(title), app), nodes.texts.map { safe(clean(it.first), app) }.filter { it.isNotEmpty() && it != Vocabulary.HIDDEN }.distinct(),
-            // Words in a list are not a heading.
-            nodes.words.filter { w -> listed.none { w.top >= it.top && w.bottom <= it.bottom } }, screenHeight(), nodes.timerEntry, nodes.timerReadings,
+            nodes.words, screenHeight(), nodes.timerEntry, nodes.timerReadings,
         )
         if (over.isEmpty()) return all
         // Only what belongs to the page itself can be covered, not what is in the list on top.
@@ -76,9 +69,7 @@ class ScreenReader(private val screenHeight: () -> Int) {
                 all.firstOrNull { it.left == r.left && it.top == r.top && it.right == r.right && it.bottom == r.bottom }
                     ?: all.singleOrNull { id.isNotEmpty() && it.id == id }
             }
-            // While a menu slides open, one item can be where its neighbour was. What the press itself says is surer then.
-            val named = own?.replace(SPACES, " ")?.trim()?.let { o -> before?.controls?.singleOrNull { it.label.equals(o, true) } }
-            if (c != null) return Target.of(if (named != null && named.role == c.role && named.id == c.id) named else c, before)
+            if (c != null) return Target.of(c, before)
         }
         val raw = own ?: node?.let(::label).orEmpty()
         val label = raw.replace(SPACES, " ").trim().take(60).ifEmpty { Target.NO_NAME }
@@ -107,8 +98,6 @@ class ScreenReader(private val screenHeight: () -> Int) {
         val controls = ArrayList<Control>()
         val texts = ArrayList<Pair<String, Rect>>()
         val words = ArrayList<Word>()
-        /** Where in [controls] the texts inside a button belong. */
-        private var owner = -1
         var scrolls = false
         var timerEntry: String? = null
         val timerReadings = ArrayList<Int>()
@@ -151,16 +140,12 @@ class ScreenReader(private val screenHeight: () -> Int) {
                         symbol = !field && !tab && name.length > 2 && !showsText(node, 0),
                     )
                     // A button inside a button with the same name is one button to a person.
-                    if (inControl == null || inControl.label != here.label) { controls += here; owner = controls.lastIndex }
+                    if (inControl == null || inControl.label != here.label) controls += here
                 }
             } else if (here == null) {
                 (node.text ?: node.contentDescription)?.toString()?.takeIf { it.isNotBlank() }?.let { texts += it to r }
             }
-            val mine = owner
-            if (here != null && mine >= 0 && !field) node.text?.toString()?.trim()?.take(80)?.takeIf { it.isNotEmpty() }?.let { said ->
-                controls[mine].let { if (it.within.size < 12 && said !in it.within) controls[mine] = it.copy(within = it.within + said) }
-            }
-            for (i in 0 until node.childCount) { node.getChild(i)?.let { visit(it, here, inList || list) }; owner = mine }
+            for (i in 0 until node.childCount) node.getChild(i)?.let { visit(it, here, inList || list) }
         }
     }
 
