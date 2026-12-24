@@ -1,0 +1,187 @@
+// What the phone may send, what the AI may return, and the checks between them.
+
+export const LOCALES = { hi: 'simple spoken Hindi in Devanagari', en: 'simple English', mr: 'simple spoken Marathi in Devanagari' }
+const ROLES = ['button', 'tab', 'field', 'switch', 'item', 'key']
+export class BadRequest extends Error {}
+
+const need = (ok, message) => { if (!ok) throw new BadRequest(message) }
+
+/** Short on-screen words only. The phone already removes private text; this is a second net. */
+export function cleanText(value, max = 60) {
+  if (typeof value !== 'string') return ''
+  return value
+    .replace(/[\p{Cc}\p{Cf}\s]+/gu, ' ')
+    .replace(/\S+@\S+/g, '[email]')
+    .replace(/https?:\/\/\S+/gi, '[link]')
+    .replace(/(?:\d[ -]?){6,}/g, '[number] ')
+    .trim()
+    .slice(0, max)
+}
+const texts = (list, max) => (Array.isArray(list) ? list : []).slice(0, max).map((t) => cleanText(t)).filter(Boolean)
+const role = (r) => (ROLES.includes(r) ? r : 'button')
+const whole = (n, min, max) => Number.isInteger(n) && n >= min && n <= max
+
+export function cleanLessonRequest(body) {
+  need(body?.v === 1, 'v must be 1')
+  const locales = [...new Set(Array.isArray(body.locales) ? body.locales : [])].filter((l) => Object.hasOwn(LOCALES, l))
+  need(locales.length, 'locales must name a supported language')
+  need(Array.isArray(body.events) && whole(body.events.length, 1, 80), 'events must hold 1 to 80 items')
+  const events = body.events.map((e, i) => {
+    const id = `E${i + 1}`
+    need(e?.id === id, `event ${i + 1} must have id ${id}`)
+    if (e.kind === 'tap') return { id, kind: 'tap', label: cleanText(e.label) || '[no name]', role: role(e.role) }
+    if (e.kind === 'type') return { id, kind: 'type', field: cleanText(e.label) || '[no name]' }
+    if (e.kind === 'screen') return { id, kind: 'screen', title: cleanText(e.title), buttons: texts(e.buttons, 25), texts: texts(e.texts, 12) }
+    throw new BadRequest(`${id} has an unknown kind`)
+  })
+  return { app: cleanText(body.app, 40), locales, events }
+}
+
+const ids = (description) => ({ type: 'array', items: { type: 'string' }, description })
+const spoken = (locales, description) => ({
+  type: 'object',
+  description,
+  properties: Object.fromEntries(locales.map((l) => [l, { type: 'string', description: LOCALES[l] }])),
+  required: locales,
+})
+
+export const lessonSchema = (locales) => ({
+  type: 'object',
+  properties: {
+    last_screen: { type: 'string', description: 'In English: what the last screen shows, and whether a button that would complete the task, such as Start, Save or Done, is still waiting there' },
+    status: { type: 'string', enum: ['ready', 'clarify', 'unsupported'] },
+    goal: spoken(locales, 'What the learner will be able to do, as a short title. Include the value if one matters.'),
+    question: spoken(locales, 'Only for clarify or unsupported: one kind question to the family member. Otherwise empty.'),
+    steps: {
+      type: 'array',
+      items: {
+        type: 'object',
+        properties: {
+          events: ids('IDs such as E4 of the tap or type events this step repeats, in order. Never button names.'),
+          say: spoken(locales, 'One short spoken instruction to the learner'),
+          why: spoken(locales, 'Why this step is needed, said to the family member'),
+        },
+        required: ['events', 'say', 'why'],
+      },
+    },
+    ignored: {
+      type: 'array',
+      items: { type: 'object', properties: { events: ids('IDs such as E4 of tap or type events left out for the same reason'), reason: spoken(locales, 'Why, without blame') }, required: ['events', 'reason'] },
+    },
+    success: spoken(locales, 'What to tell the learner when they finish. Otherwise empty.'),
+  },
+  required: ['last_screen', 'status', 'goal', 'question', 'steps', 'ignored', 'success'],
+})
+
+/** Models sometimes write "E4, E5" as one ID, or list screens as left out. Neither changes the meaning. */
+export function tidyLesson(draft, events) {
+  const split = (list) => (Array.isArray(list) ? list : []).flatMap((id) => String(id).match(/E\d+/g) ?? [String(id)])
+  const screens = new Set(events.filter((e) => e.kind === 'screen').map((e) => e.id))
+  draft.steps = (draft.steps ?? []).map((s) => ({ ...s, events: split(s.events) }))
+  draft.ignored = (draft.ignored ?? []).map((x) => ({ ...x, events: split(x.events).filter((id) => !screens.has(id)) })).filter((x) => x.events.length)
+  return draft
+}
+
+const order = (id) => Number(String(id).slice(1))
+
+/** Reasons a lesson cannot be trusted. Empty means every step repeats something that really happened. */
+export function lessonProblems(draft, events, locales) {
+  const out = []
+  const byId = new Map(events.map((e) => [e.id, e]))
+  const written = (t, where) => { for (const l of locales) if (!t?.[l]?.trim() || t[l].length > 240) out.push(`${where} is missing or too long in ${l}`) }
+  if (draft?.status === 'clarify' || draft?.status === 'unsupported') { written(draft.question, 'question'); return out }
+  if (draft?.status !== 'ready') return ['unknown status']
+
+  written(draft.goal, 'goal')
+  written(draft.success, 'success')
+  if (!draft.steps?.length || draft.steps.length > 20) out.push('a lesson needs 1 to 20 steps')
+  const used = []
+  draft.steps?.forEach((s, i) => {
+    written(s.say, `step ${i + 1} say`)
+    written(s.why, `step ${i + 1} why`)
+    if (!s.events?.length) out.push(`step ${i + 1} repeats nothing`)
+    if (s.events?.filter((id) => byId.get(id)?.role === 'tab').length > 1) out.push(`step ${i + 1} opens two tabs; ignore the one that was left`)
+    for (const id of s.events ?? []) {
+      const e = byId.get(id)
+      if (!e) out.push(`step ${i + 1} uses ${id}, which did not happen`)
+      else if (e.kind === 'screen') out.push(`step ${i + 1} uses ${id}, which is a screen and not an action`)
+      else used.push(id)
+    }
+  })
+  if (used.some((id, i) => i && order(id) <= order(used[i - 1]))) out.push('steps repeat an action or are out of order')
+  const skipped = new Set((draft.ignored ?? []).flatMap((x) => x.events))
+  for (const id of skipped) if (!byId.has(id)) out.push(`ignored ${id} did not happen`)
+  for (const e of events) {
+    if (e.kind === 'screen') continue
+    if (!used.includes(e.id) && !skipped.has(e.id)) out.push(`${e.id} is neither taught nor ignored`)
+    if (used.includes(e.id) && skipped.has(e.id)) out.push(`${e.id} is both taught and ignored`)
+  }
+  if (!events.some((e) => e.kind === 'screen' && order(e.id) > order(used.at(-1)))) out.push('no screen was seen after the last step, so the task may not be finished')
+  return out
+}
+
+export function cleanRescueRequest(body) {
+  need(body?.v === 1, 'v must be 1')
+  need(Object.hasOwn(LOCALES, body.locale), 'unsupported locale')
+  need(Array.isArray(body.steps) && whole(body.steps.length, 1, 20), 'steps must hold 1 to 20 items')
+  need(whole(body.current, 1, body.steps.length), 'current must be a step number')
+  const s = body.screen
+  need(Array.isArray(s?.controls) && s.controls.length <= 60, 'screen.controls must hold up to 60 items')
+  const steps = body.steps.map((x, i) => ({ step: i + 1, do: cleanText(x?.say, 160), controls: texts(x?.controls, 8) }))
+  const risky = (label) => RISKY.test(label) && !steps.some((x) => x.controls.includes(label))
+  return {
+    app: cleanText(body.app, 40),
+    locale: body.locale,
+    goal: cleanText(body.goal, 120),
+    steps,
+    current: body.current,
+    recent: texts(body.recent, 6),
+    screen: {
+      title: cleanText(s.title),
+      texts: texts(s.texts, 15),
+      controls: s.controls.map((c, i) => ({
+        n: i + 1,
+        label: cleanText(c?.label) || '[no name]',
+        role: role(c?.role),
+        ...(c?.on === true && { on: true }),
+        ...(c?.filled === true && { filled: true }),
+        ...(risky(cleanText(c?.label)) && { avoid: true }),
+      })),
+    },
+  }
+}
+
+export const rescueSchema = (locale) => ({
+  type: 'object',
+  properties: {
+    compare: { type: 'string', description: 'In English: the value and state the goal needs, then the value and state on this screen, and whether they match exactly, including the unit' },
+    what: { type: 'string', enum: ['on_track', 'wrong_place', 'wrong_value', 'popup', 'finished', 'not_sure'] },
+    do: { type: 'string', enum: ['tap', 'type', 'go_back', 'nothing'] },
+    control: { type: 'integer', description: 'The n of the control to tap or type in, or 0' },
+    resume: { type: 'integer', description: 'The step number to continue from once this is done' },
+    say: { type: 'string', description: `One or two short spoken sentences to the learner in ${LOCALES[locale]}` },
+  },
+  required: ['compare', 'what', 'do', 'control', 'resume', 'say'],
+})
+
+// Dikhao never points at these unless the family member's own lesson includes that button.
+const RISKY = /\b(pay|buy|purchase|subscribe|send|transfer|uninstall|erase|reset|delete|remove|install|block|sign ?out|log ?out)\b|भुगतान|खरीद|भेज|हटा|मिटा|डिलीट|इंस्टॉल|रीसेट|ब्लॉक|काढ|पाठव/i
+
+const BLAME = /गलत|ग़लत|गलती|चुकी|चूक|\b(wrong|mistake|incorrect)\b/i
+
+export function rescueProblems(answer, request) {
+  const out = []
+  const { controls } = request.screen
+  if (!answer?.say?.trim() || answer.say.length > 260) out.push('say is missing or too long')
+  if (BLAME.test(answer?.say)) out.push('say blames the learner; describe where they are instead')
+  if (!whole(answer?.resume, 1, request.steps.length)) out.push('resume is not a step')
+  if (answer?.do === 'tap' || answer?.do === 'type') {
+    const c = controls[answer.control - 1]
+    if (!c) out.push('control is not on the screen')
+    else {
+      if (c.avoid) out.push(`"${c.label}" is risky and was not taught`)
+      if (answer.do === 'type' && c.role !== 'field') out.push('can only type in a field')
+    }
+  } else if (answer?.control !== 0) out.push('control must be 0 when there is nothing to tap')
+  return out
+}

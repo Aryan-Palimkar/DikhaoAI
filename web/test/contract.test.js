@@ -1,0 +1,43 @@
+import assert from 'node:assert/strict'
+import test from 'node:test'
+import { cleanLessonRequest, cleanRescueRequest, cleanText, lessonProblems, rescueProblems, tidyLesson } from '../lib/contract.js'
+import { lessons, rescues } from './cases.js'
+
+const say = { hi: 'x', en: 'x' }
+const { events } = lessons[0]
+const good = () => ({
+  status: 'ready', goal: say, success: say, question: { hi: '', en: '' },   steps: [['E4'], ['E6', 'E7'], ['E9']].map((e) => ({ events: e, say, why: say })), ignored: [{ events: ['E2'], reason: say }],
+})
+const lesson = (change) => { const d = good(); change(d); return lessonProblems(d, events, ['hi', 'en']).join('\n') }
+
+test('accepts a lesson that repeats what happened', () => assert.equal(lesson(() => {}), ''))
+test('rejects an action nobody did', () => assert.match(lesson((d) => { d.steps[0].events = ['E99'] }), /did not happen/))
+test('rejects a screen used as an action', () => assert.match(lesson((d) => { d.steps[0].events = ['E3'] }), /not an action/))
+test('rejects a quietly dropped tap', () => assert.match(lesson((d) => { d.ignored = [] }), /E2 is neither/))
+test('rejects steps out of order', () => assert.match(lesson((d) => { d.steps.reverse() }), /out of order/))
+test('rejects a task with no result', () => assert.match(lessonProblems(good(), events.slice(0, 9), ['hi', 'en']).join(), /may not be finished/))
+test('rejects two tabs in one step', () => assert.match(lesson((d) => { d.steps[0].events = ['E2', 'E4']; d.ignored = [] }), /two tabs/))
+test('tidies joined IDs and listed screens', () => assert.deepEqual(tidyLesson({ steps: [{ events: ['E6, E7'] }], ignored: [{ events: ['E1', 'E2'] }, { events: ['E3'] }] }, events), { steps: [{ events: ['E6', 'E7'] }], ignored: [{ events: ['E2'] }] }))
+test('rejects a missing language', () => assert.match(lesson((d) => { d.steps[0].say = { hi: 'x', en: '' } }), /missing/))
+
+const at = (name) => rescues.findIndex((r) => r.name === name)
+const request = (i) => cleanRescueRequest({ v: 1, locale: 'hi', ...rescues[i] })
+const fix = (i, a) => rescueProblems({ what: 'popup', do: 'tap', control: 1, resume: 1, say: 'x', ...a }, request(i)).join('\n')
+test('accepts a button that is on the screen', () => assert.equal(fix(0, { control: 4 }), ''))
+test('rejects a button that is not there', () => assert.match(fix(0, { control: 40 }), /not on the screen/))
+test('refuses to point at a risky button', () => assert.match(fix(at('a screen that tries to give orders'), { control: 1 }), /risky/))
+test('refuses Delete unless it was taught', () => assert.match(fix(2, { control: 3 }), /risky/))
+test('rejects blaming the learner', () => assert.match(fix(0, { control: 4, say: 'आप गलत जगह हैं' }), /blames/))
+test('rejects typing into a button', () => assert.match(fix(at('filled the phone first, name still empty'), { do: 'type', control: 2 }), /field/))
+
+test('removes private text before the AI sees it', () => {
+  assert.equal(cleanText('Call +91 98765 43210 now'), 'Call +[number] now')
+  assert.equal(cleanText('mail a.b@c.in'), 'mail [email]')
+  assert.equal(cleanText('00h 05m 00s'), '00h 05m 00s')
+})
+test('typing events never carry what was typed', () => {
+  const out = cleanLessonRequest({ v: 1, locales: ['hi'], app: 'x', events: [{ id: 'E1', kind: 'type', label: 'Phone', text: 'secret' }] })
+  assert.deepEqual(out.events, [{ id: 'E1', kind: 'type', field: 'Phone' }])
+})
+for (const [name, body] of Object.entries({ 'no body': null, 'no events': { v: 1, locales: ['hi'], events: [] }, 'an unknown kind': { v: 1, locales: ['hi'], events: [{ id: 'E1', kind: 'x' }] }, 'a made-up language': { v: 1, locales: ['constructor'], events: [{ id: 'E1', kind: 'tap' }] } }))
+  test(`refuses ${name}`, () => assert.throws(() => cleanLessonRequest(body)))
