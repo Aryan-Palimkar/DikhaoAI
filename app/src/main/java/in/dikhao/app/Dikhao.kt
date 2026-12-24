@@ -22,6 +22,7 @@ sealed interface Page {
     data object Home : Page
     data class Access(val then: Page) : Page
     data object ChooseApp : Page
+    data class Consent(val app: String, val preview: String) : Page
     data object Thinking : Page
     /** [sent] is what the AI received, or null when the lesson came from another phone. */
     data class Review(val lesson: Lesson, val sent: String?) : Page
@@ -39,13 +40,22 @@ object Dikhao {
     val lessons = mutableStateListOf<Lesson>()
     private lateinit var folder: File
     private lateinit var context: Context
-    private var recording: Recorder? = null
+    private data class Recording(val recorder: Recorder, val app: String, val request: JSONObject)
+    private var recording: Recording? = null
+    var onlineHelp by mutableStateOf(false)
+    var speakAloud by mutableStateOf(true); private set
+
+    fun setSpeech(enabled: Boolean) {
+        speakAloud = enabled
+        context.getSharedPreferences("dikhao", 0).edit().putBoolean("speak", enabled).apply()
+    }
     private var asked = 0
 
     fun start(c: Context) {
         if (::context.isInitialized) return
         context = c.applicationContext
         folder = File(context.filesDir, "lessons").apply { mkdirs() }
+        speakAloud = context.getSharedPreferences("dikhao", 0).getBoolean("speak", true)
         val saved = context.getSharedPreferences("dikhao", 0).getString("language", null)
         if (saved == null) page = Page.Language else language = saved
         lessons += folder.listFiles { f -> f.extension == "json" }.orEmpty().sortedByDescending { it.lastModified() }.mapNotNull { f -> runCatching { Lesson.fromJson(f.readText()) }.getOrNull() }
@@ -60,25 +70,39 @@ object Dikhao {
 
     fun teach(app: String) {
         val service = GuideService.running ?: return run { page = Page.Access(Page.ChooseApp) }
-        val name = context.packageManager.let { it.getApplicationLabel(it.getApplicationInfo(app, 0)).toString() }
+        recording = null
+        val name = runCatching { context.packageManager.let { it.getApplicationLabel(it.getApplicationInfo(app, 0)).toString() } }.getOrNull()
+        if (name == null || context.packageManager.getLaunchIntentForPackage(app) == null) return missingApp()
         service.teach(app, name)
     }
 
     fun practise(lesson: Lesson, alone: Boolean) {
         val service = GuideService.running ?: return run { page = Page.Access(Page.Ready(lesson)) }
+        if (context.packageManager.getLaunchIntentForPackage(lesson.app) == null) return missingApp()
         service.practise(lesson, alone)
     }
 
-    /** The demonstration is over. Ask the AI to work out the lesson. */
+    fun missingApp() {
+        page = Page.Message(t("ऐप नहीं खुला", "Could not open the app"), t("देखिए यह ऐप इस फ़ोन में है या नहीं।", "Check that this app is installed and enabled."))
+    }
+
+    /** Hold the exact redacted request in memory until the teacher agrees to send it. */
     fun understand(recorder: Recorder, app: String) {
-        recording = recorder
+        val request = recorder.request(listOf("hi", "en"))
+        recording = Recording(recorder, app, request)
+        page = Page.Consent(app, readable(request))
+    }
+
+    fun askAgain() {
+        if (page !is Page.Consent && page !is Page.Problem) return
+        val (recorder, app, request) = recording ?: return cancel()
         page = Page.Thinking
         val mine = ++asked
-        val request = recorder.request(listOf("hi", "en"))
-        if (BuildConfig.DEBUG) android.util.Log.i("DIKHAO", "sent $request")
         Ai.lesson(request) { answer ->
             if (mine != asked || page != Page.Thinking) return@lesson
-            page = when (val draft = answer?.let { runCatching { recorder.lessonFrom(it, UUID.randomUUID().toString()) }.getOrNull() }) {
+            val draft = answer?.let { runCatching { recorder.lessonFrom(it, UUID.randomUUID().toString()) }.getOrNull() }
+            if (draft != null) recording = null
+            page = when (draft) {
                 is Recorder.Draft.Ready -> Page.Review(draft.lesson, readable(request))
                 is Recorder.Draft.Question -> Page.Problem(draft.ask.inLanguage(language), app)
                 null -> Page.Problem(t("अभी AI से बात नहीं हो पाई। इंटरनेट देखकर फिर से कोशिश कीजिए।", "The AI could not be reached. Check the internet and try again."), null)
@@ -87,6 +111,8 @@ object Dikhao {
     }
 
     fun open(file: Uri) {
+        asked++
+        recording = null
         val inUse = page is Page.Language
         val next = when (val o = OtherPhones.open(context, file)) {
             is OtherPhones.Opened.Ready -> Page.Review(o.lesson, null)
@@ -104,8 +130,7 @@ object Dikhao {
         else page = Page.Message(t("यह पाठ नहीं भेज सकते", "This lesson cannot be sent"), t("यह किसी एक नाम या चैट के लिए है। वह दूसरे फ़ोन पर नहीं होगी।", "It is for one particular person or chat, which another phone will not have."))
     }
 
-    fun askAgain() { recording?.let { understand(it, "") } }
-    fun cancel() { asked++; page = Page.Home }
+    fun cancel() { asked++; recording = null; page = Page.Home }
 
     fun save(lesson: Lesson) {
         val file = File(folder, "${lesson.id}.json")
@@ -137,13 +162,14 @@ object Dikhao {
 
     private fun readable(request: JSONObject): String {
         val events = request.getJSONArray("events")
-        return (0 until events.length()).joinToString("\n") { i ->
+        return request.getString("app") + "\n\n" + (0 until events.length()).joinToString("\n\n") { i ->
             val e = events.getJSONObject(i)
-            when (e.getString("kind")) {
+            e.getString("id") + " " + when (e.getString("kind")) {
                 "tap" -> "• ${t("दबाया", "Pressed")}: ${e.getString("label")}"
                 "type" -> "• ${t("कुछ लिखा", "Typed something in")}: ${e.getString("label")}"
                 "missed" -> "• ${t("कुछ दबाया, पर फ़ोन ने नाम नहीं बताया", "Something was pressed, but the phone did not say what")}"
-                else -> "• ${t("स्क्रीन", "Screen")}: ${e.getString("title").ifEmpty { "–" }}"
+                else -> listOf(e.optString("title"), e.getJSONArray("buttons").join(" · "), e.getJSONArray("texts").join(" · "), e.getJSONArray("on").join(" · "))
+                    .filter { it.isNotBlank() }.joinToString("\n") { it.replace("\"", "") }
             }
         }
     }

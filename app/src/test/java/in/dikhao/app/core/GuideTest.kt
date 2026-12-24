@@ -32,6 +32,15 @@ class GuideTest {
     private fun answer(what: String, act: String, control: Int, resume: Int) = JSONObject(mapOf("what" to what, "do" to act, "control" to control, "resume" to resume, "say" to "way back"))
     private fun ai(s: Screen, what: String, act: String, control: Int, resume: Int, after: Screen = s) { g.request(s); g.onAnswer(answer(what, act, control, resume), s, after) }
 
+    @Test fun aPendingAnswerCannotResumeAfterAnInterruption() {
+        val asked = organize()
+        g.request(asked)
+        g.interrupt()
+        assertFalse(g.isWaiting(asked))
+        g.onAnswer(answer("wrong_place", "tap", 1, 1), asked, asked)
+        assertEquals("Create contact", point(people()).control.label)
+    }
+
     @Test fun followsTheWholeTaskWithoutTheAi() {
         assertEquals("create", point(people()).say)
         g.onTap(t("Create contact"), now)
@@ -417,6 +426,16 @@ class OnePersonTest {
         val c = chats("Asha", "Sunita"); g.at(c); g.press("Sunita", c); g.at(chat("Sunita")); g.press("Attach", chat("Sunita"))
         g.at(menu); g.press("Gallery", menu)
         assertEquals("she picks her own", Cue.Say("step E8"), g.at(photos)); g.press("Photo taken 3 May", photos)
+    }
+
+    @Test fun aRescueNeverSendsThePrivateSpokenName() {
+        for (language in listOf("hi", "en")) {
+            val g = Guide(taught(), language)
+            toPreview(g)
+            val request = g.request(preview("Sunita")).toString()
+            assertFalse(request, "Sunita" in request)
+            assertFalse(request, "Photo taken" in request)
+        }
     }
 
     @Test fun sendsToThatPersonOnly() {

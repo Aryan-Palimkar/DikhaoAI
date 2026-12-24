@@ -74,6 +74,7 @@ fun DikhaoApp() = DikhaoTheme {
                 Page.Home -> Home()
                 is Page.Access -> Access()
                 Page.ChooseApp -> ChooseApp()
+                is Page.Consent -> Consent(page)
                 Page.Thinking -> Thinking()
                 is Page.Review -> Review(page)
                 is Page.Problem -> Problem(page)
@@ -224,6 +225,28 @@ private fun ChooseApp() {
 }
 
 @Composable
+private fun Consent(page: Page.Consent) {
+    var details by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
+    PageFrame(actions = {
+        Main(t("AI से पाठ बनवाएँ", "Send to AI and make lesson")) { Dikhao.askAgain() }
+        Second(t("बिना भेजे मिटाएँ", "Discard without sending")) { Dikhao.cancel() }
+    }) {
+        AppIcon(page.app)
+        Big(t("पाठ बनाएँ?", "Make a lesson?"))
+        Body(t("बटन के नाम, दबाने का क्रम और स्क्रीन के कुछ शब्द Google Gemini को भेजे जाएँगे। पहले जाँच लें कि इसमें कोई निजी बात नहीं है।",
+            "Dikhao will send button names, actions and short screen labels to Google Gemini. Check for private details before you send."))
+        Panel {
+            Body(t("स्क्रीन की तस्वीर नहीं भेजते। Google अपनी सेवा सुधारने के लिए यह जानकारी इस्तेमाल कर सकता है।",
+                "No screenshots are sent. Google may use the information to improve its services."), Quiet)
+        }
+        TextButton({ details = !details }) {
+            Body(if (details) t("जानकारी छिपाएँ", "Hide details") else t("क्या भेजा जाएगा?", "Review what will be sent"), Teal)
+        }
+        if (details) Text(page.preview, style = MaterialTheme.typography.bodyMedium)
+    }
+}
+
+@Composable
 private fun Thinking() = PageFrame(actions = { Second(t("रद्द करें", "Cancel")) { Dikhao.cancel() } }) {
     Spacer(Modifier.size(80.dp))
     Column(Modifier.fillMaxWidth(), Arrangement.spacedBy(28.dp), Alignment.CenterHorizontally) {
@@ -288,6 +311,13 @@ private fun Ready(lesson: Lesson) {
         Big(lesson.goal.inLanguage(Dikhao.language))
         Body(t("मैं ${lesson.appName} खोलूँगी। जहाँ गोला दिखे, वहाँ दबाइए। कुछ और खुल जाए तो घबराइए मत, मैं रास्ता बता दूँगी।", "I will open ${lesson.appName}. Press where you see the circle. If something else opens, don't worry, I will show you the way back."), Quiet)
         OnlyFor(lesson)
+        Row(Modifier.fillMaxWidth().clickable { Dikhao.onlineHelp = !Dikhao.onlineHelp }.padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Body(t("ज़रूरत पर AI की मदद", "AI help when stuck"))
+                Text(t("चालू करने पर पाठ और स्क्रीन के कुछ शब्द Gemini को भेजे जाएँगे। बंद रखने पर फ़ोन ही रास्ता दिखाएगा।", "Sends lesson cues and screen labels to Gemini. Leave off for offline guidance."), style = MaterialTheme.typography.bodyMedium, color = Quiet)
+            }
+            androidx.compose.material3.Switch(checked = Dikhao.onlineHelp, onCheckedChange = null)
+        }
         val context = LocalContext.current
         if (lesson.person == null) TextButton({ Dikhao.send(lesson, context) }) { Text(t("दूसरे फ़ोन पर भेजें", "Send to another phone"), style = MaterialTheme.typography.bodyLarge) }
         TextButton({ if (asking) Dikhao.delete(lesson) else asking = true }) { Text(if (asking) t("पक्का हटाएँ? फिर से दबाइए", "Sure? Press again to delete") else t("यह पाठ हटाएँ", "Delete this lesson"), style = MaterialTheme.typography.bodyMedium, color = Quiet) }

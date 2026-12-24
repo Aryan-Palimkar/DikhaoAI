@@ -69,6 +69,18 @@ class Guide(
 
     fun isWaiting(asked: Screen) = asking === asked
 
+    /** Never carry a rescue or a recipient check across an interruption. */
+    fun interrupt() {
+        asking = null
+        wayBack = null
+        rightPerson = false
+        tapsOff = true
+        steadyShape = ""
+        missingSince = null
+        home = null
+        homeStep = -1
+    }
+
     fun onTap(target: Target, now: Long) {
         recent.addLast(target.forAi); if (recent.size > 6) recent.removeFirst()
         movedAt = now
@@ -288,7 +300,11 @@ class Guide(
         if (lastRole == Role.KEY && erase != null && homeStep == at) wayBack = WayBack(Target.of(erase, screen), if (language == "hi") "कोई बात नहीं। इसे मिटाने वाला बटन दबाइए।" else "That's okay. Press this button to erase it.", false, null, screen.shape)
         return JSONObject()
             .put("v", 1).put("app", lesson.appName).put("locale", language).put("goal", lesson.goal.inLanguage(language))
-            .put("steps", JSONArray(lesson.steps.map { s -> JSONObject().put("say", s.say.inLanguage(language)).put("controls", JSONArray(s.actions.map { it.target.forAi })).put("types", s.actions.any { it.types }) }))
+            .put("steps", JSONArray(lesson.steps.map { s -> JSONObject().put("say", when {
+                // The recorder puts the name back into the spoken cue for the phone only.
+                s.actions.any { !it.any && Vocabulary.HIDDEN in it.target.forAi } -> "Choose the intended person"
+                else -> s.say.inLanguage(language)
+            }).put("controls", JSONArray(s.actions.map { it.target.forAi })).put("types", s.actions.any { it.types }) }))
             .put("otherPhone", lesson.borrowed)
             .put("current", (path.getOrNull(at)?.step ?: lesson.steps.lastIndex) + 1)
             .put("practised", didMost).put("oldResult", !didMost && looksFinished(screen)).put("recent", JSONArray(recent.toList()))
@@ -304,7 +320,7 @@ class Guide(
         val guess = wayBack
         if (answer == null) return if (guess != null) Unit else offline(now)
         val pointsAt = asked.controls.getOrNull(answer.getInt("control") - 1)?.let { Target.of(it, asked) }
-        if (asked.shape != now.shape && pointsAt?.find(now) == null) { astray = false; missingSince = null; wayBack = null; return }
+        if (asked.shape != now.shape || values(asked) != values(now)) { astray = false; missingSince = null; wayBack = null; return }
         wayBack = null
         val does = answer.optInt("does_step")
         if (lesson.borrowed && does in 1..path.size && pointsAt != null && Vocabulary.HIDDEN !in pointsAt.forAi) { match(does - 1, pointsAt, answer, asked); return }
