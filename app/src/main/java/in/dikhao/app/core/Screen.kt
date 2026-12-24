@@ -60,6 +60,9 @@ data class Screen(
         if (controls.size in 1..4) texts.firstOrNull { holds(it, name) && '?' in it }?.let { return !MORE.containsMatchIn(it) }
         return null
     }
+
+    /** The page is about [name]. Text beside a send button does not count here, because it can also be a setting such as "View twice". */
+    fun isHeadedBy(name: String) = words.any { it.bottom <= height * 0.2 && same(it.text, name) }
     private fun same(a: String, b: String) = a.trim().equals(b.trim(), ignoreCase = true)
     private fun holds(text: String, name: String) = Regex("(^|[^\\p{L}\\p{N}])" + Regex.escape(name.trim()) + "($|[^\\p{L}\\p{N}])", RegexOption.IGNORE_CASE).containsMatchIn(text)
 

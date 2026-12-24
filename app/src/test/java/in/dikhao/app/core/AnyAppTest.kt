@@ -35,6 +35,28 @@ class AnyAppTest {
         val answer = JSONObject().put("status", "ready").put("goal", w("g")).put("success", w("s")).put("ignored", JSONArray()).put("steps", JSONArray(listOf(step("E2", "who"), step("E4", "camera"))))
         return (r.lessonFrom(answer, "1") as Recorder.Draft.Ready).lesson.let { Lesson.fromJson(it.toJson()) }
     }
+    private val feed = Screen("i", "", listOf("Create", "Notifications", "Home", "Reels", "Like", "Comment", "Repost").map { button(it) }, height = 2400)
+    private fun kinds(r: Recorder) = r.request(listOf("en")).getJSONArray("events").objects().map { it.getString("kind") + it.optString("choice") }
+
+    /** As recorded from the real Instagram: the list keeps being redrawn, and opening a chat is never reported. */
+    @Test fun aPersonIsNoticedEvenIfTheListNeverHoldsStill() {
+        val r = Recorder("i", "Any chat")
+        fun list(more: String) = inbox("Asha").let { s -> s.copy(controls = s.controls + button(more)) }
+        r.onScreen(feed, 0); r.onTap(Target("Home", "", Role.BUTTON), 2000); r.onScreen(feed.copy(controls = feed.controls + button("Loading")), 2100)
+        r.onScreen(list("Requests"), 2500); r.onScroll(2600); r.onScreen(list("New"), 3300); r.onScroll(3900); r.onScreen(list("Requests"), 4000)
+        r.onScreen(chat("Asha"), 4400)
+        r.onTap(Target("Open camera", "", Role.BUTTON), 6000); r.onScreen(camera, 6400)
+        assertEquals(listOf("tap", "tapperson", "tap"), kinds(r).filter { it != "screen" })
+    }
+
+    @Test fun aChoiceBesideSendIsNotAPerson() {
+        val r = Recorder("i", "Any chat")
+        val menu = Screen("i", "", listOf("View once", "Keep in chat", "Look twice").mapIndexed { n, l -> Control(l, "menu", Role.ITEM, 0, 900 + n * 100, 500, 990 + n * 100, forAi = if (n == 2) hidden else l) } + button("Back"), height = 2400)
+        val ready = Screen("i", "", listOf(button("Text"), button("Draw"), button("Stickers"), button("Send", 2200)), words = listOf(Word("Look twice", 2210, 2290)), height = 2400)
+        r.onScreen(menu, 0); r.onTap(Target.of(menu.controls[2], menu), 1500); r.onScreen(ready, 2000)
+        assertEquals(listOf("tapown"), kinds(r).filter { it != "screen" })
+    }
+
     private fun Guide.at(s: Screen, wait: Long = 800): Cue { now += wait; return look(s, now) }
 
     @Test fun theRowIsKnownByItsNameWhateverElseItSays() = listOf(true, false).forEach { reported ->

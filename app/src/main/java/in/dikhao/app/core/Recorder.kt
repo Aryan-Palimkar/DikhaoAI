@@ -19,15 +19,33 @@ class Recorder(private val app: String, private val appName: String) {
 
     fun onScreen(screen: Screen, now: Long) {
         if (isFull) return
-        val scrolled = scrolledAt >= 0 && events.lastOrNull().let { it is Event.Seen && it.at <= scrolledAt && it.screen.title == screen.title && (it.screen.labels intersect screen.labels).isNotEmpty() }
         val last = events.lastOrNull()
         val before = events.filterIsInstance<Event.Seen>().lastOrNull()?.screen
+        val old = (last as? Event.Seen)?.screen
+        // Apps scroll by themselves too, so something of the page must still be there for this to be a scroll.
+        val scrolled = old != null && scrolledAt >= 0 && last.at <= scrolledAt && old.title == screen.title && (old.labels intersect screen.labels).isNotEmpty() && (likeness(pageOf(old), screen) ?: 1.0) >= 0.2
+        // Quite another page. It does not matter that a busy page, such as a list of chats, was still changing until a moment ago.
+        val another = old != null && (likeness(pageOf(old), screen) ?: 1.0) < 0.3
+        val opened = another && old.controls.size >= 3 && !lingers(old) && !scrolled && now - pageSince >= 500
+        val kept = events.size
         when {
             before == null -> events += Event.Seen(screen, now)
+            opened -> { events += Event.Missed; events += Event.Seen(screen, now) }
             last is Event.Seen && (last.screen.shape == screen.shape || now - last.at < 700 && last.screen.controls.size <= screen.controls.size) -> events[events.lastIndex] = last.copy(screen = screen)
             last is Event.Seen && now - last.at >= 1000 && !scrolled && changedByAPress(last.screen, screen) -> { events += Event.Missed; events += Event.Seen(screen, now) }
             before.shape != screen.shape || (last !is Event.Seen && before.texts != screen.texts) -> events += Event.Seen(screen, now)
         }
+        if (another || old == null && events.size > kept) pageSince = now
+    }
+
+    /** Since when the present page has been showing, however often it was redrawn. */
+    private var pageSince = 0L
+
+    /** The page from before the last press can stay for a moment. Leaving it is that press, not another one. */
+    private fun lingers(old: Screen): Boolean {
+        val press = events.indexOfLast { it !is Event.Seen }
+        val from = events.take(press.coerceAtLeast(0)).filterIsInstance<Event.Seen>().lastOrNull()?.screen ?: return false
+        return (likeness(pageOf(from), old) ?: 0.0) >= 0.7
     }
 
     /** Pop-ups close and pickers move on without always reporting the press. A page that is only still loading does not count. */
@@ -105,7 +123,7 @@ class Recorder(private val app: String, private val appName: String) {
             else -> return null
         }
         val next = events.drop(i + 1).takeWhile { it is Event.Seen || it is Event.Missed }.filterIsInstance<Event.Seen>().map { it.screen }
-        val (row, name) = rows.mapNotNull { c -> c.names().firstOrNull { n -> next.any { it.isOnlyFor(n) == true } }?.let { c to it } }.distinctBy { it.second }.singleOrNull() ?: return null
+        val (row, name) = rows.mapNotNull { c -> c.names().firstOrNull { n -> next.any { it.isHeadedBy(n) && it.isOnlyFor(n) != false } }?.let { c to it } }.distinctBy { it.second }.singleOrNull() ?: return null
         return Target(name, row.id, row.role, forAi = Vocabulary.HIDDEN)
     }
 
@@ -113,8 +131,9 @@ class Recorder(private val app: String, private val appName: String) {
     private fun choseFromList(i: Int): Boolean {
         val screen = before(i) ?: return false
         val next = events.drop(i + 1).takeWhile { it is Event.Seen }.filterIsInstance<Event.Seen>().firstOrNull { it.screen.controls.size >= 3 }?.screen ?: return false
-        return screen.controls.count { it.role == Role.ITEM && Vocabulary.HIDDEN in it.forAi } >= 3 && Vocabulary.HIDDEN in next.titleForAi &&
-            next.titleForAi.isNotEmpty() && next.title != screen.title && alike(pageOf(screen), pageOf(next)) < 0.5
+        // The heading may be a button of its own, as in most chat apps.
+        val someones = Vocabulary.HIDDEN in next.titleForAi || next.controls.any { it.role != Role.ITEM && Vocabulary.HIDDEN in it.forAi && it.bottom <= next.height * 0.2 }
+        return screen.controls.count { it.role == Role.ITEM && Vocabulary.HIDDEN in it.forAi } >= 3 && someones && (likeness(pageOf(screen), next) ?: 1.0) < 0.5
     }
 
     private fun settled(i: Int): Event {
