@@ -112,13 +112,13 @@ class GuideService : AccessibilityService() {
         if (from == s.app || from in DIALOGS) when (event.eventType) {
             AccessibilityEvent.TYPE_VIEW_CLICKED -> reader.target(event, screen)?.let { target ->
                 val secret = reader.isSecretKey(target, screen)
-                note(if (secret) "tap on a number" else "tap ${target.label} ${target.role}")
+                note(if (secret) "tap on a number" else "tap ${target.forAi} ${target.role}")
                 if (s is Teaching) { if (secret) s.recorder.onType(reader.numberBox(screen!!)) else s.recorder.onTap(target, SystemClock.elapsedRealtime()) }
                 if (s is Learning) { overlay.clear(); s.guide.onTap(target, SystemClock.elapsedRealtime()); s.waitingSince = SystemClock.elapsedRealtime() }
             }
             AccessibilityEvent.TYPE_VIEW_SCROLLED -> if (s is Teaching) s.recorder.onScroll(SystemClock.elapsedRealtime())
             AccessibilityEvent.TYPE_VIEW_TEXT_CHANGED -> if (event.source?.isEditable == true && !event.isPassword) reader.target(event, screen)?.let { target ->
-                note("type in ${target.label}")
+                note("type in ${target.forAi}")
                 if (s is Teaching) s.recorder.onType(target)
                 if (s is Learning) { s.guide.onType(target, SystemClock.elapsedRealtime()); s.waitingSince = SystemClock.elapsedRealtime() }
             }
@@ -149,7 +149,7 @@ class GuideService : AccessibilityService() {
             overlay.show(t("यहाँ मैं नहीं देखती। यह काम खुद कीजिए।", "I do not look at this screen. Please do this part yourself."))
             return
         }
-        if (now.shape != screen?.shape) note("screen '${now.title}' ${now.controls.map { it.label + if (it.on) "*" else "" }} filled=${now.controls.filter { it.filled }.map { it.label }}")
+        if (now.shape != screen?.shape) note("screen '${now.titleForAi}' ${now.controls.map { it.forAi + if (it.on) "*" else "" }} filled=${now.controls.filter { it.filled }.map { it.forAi }}")
         screen = now
         when (s) {
             is Teaching -> { s.recorder.onScreen(now, SystemClock.elapsedRealtime()); if (s.recorder.isFull) finishTeaching() }
@@ -177,7 +177,7 @@ class GuideService : AccessibilityService() {
                 else {
                     if (s.alone && s.helpFor != cue.step || cue.step == null && said != cue.say) s.hints++
                     s.helpFor = cue.step
-                    if (cue.say != said) note("circle ${cue.control.label}")
+                    if (cue.say != said) note("circle ${cue.control.forAi}")
                     overlay.show(cue.say, cue.control)
                     speak(cue.say)
                     if (clock - s.waitingSince > 14_000) { s.waitingSince = clock; voice.say(cue.say, language) }
