@@ -156,15 +156,20 @@ class Overlay(private val service: AccessibilityService) {
         private var caption = ""; var target: Control? = null; private set
         private var thinking = false; private var back = false; private var scroll = false
         private var since = 0L
+        private var saidSince = 0L
         private var progress: Pair<Int, Int>? = null
 
         fun set(caption: String, target: Control?, thinking: Boolean, back: Boolean, scroll: Boolean, progress: Pair<Int, Int>?) {
             if (target?.let { it.left to it.top } != this.target?.let { it.left to it.top }) since = SystemClock.uptimeMillis()
+            if (caption != this.caption) saidSince = SystemClock.uptimeMillis()
             this.caption = caption; this.target = target; this.thinking = thinking; this.back = back; this.scroll = scroll
             this.progress = progress?.takeIf { it.second in 2..9 }
             contentDescription = caption
             invalidate()
         }
+
+        /** Fast at first, then gentle. */
+        private fun settle(part: Float) = 1 - (1 - part.coerceIn(0f, 1f)).let { it * it * it }
 
         override fun onDraw(canvas: Canvas) {
             val origin = IntArray(2).also(::getLocationOnScreen)
@@ -175,14 +180,17 @@ class Overlay(private val service: AccessibilityService) {
                 box.offset(-origin[0].toFloat(), -origin[1].toFloat())
                 // Breathes for a few seconds to be noticed, then holds still.
                 val moving = ValueAnimator.areAnimatorsEnabled() && now - since < 4000
-                val grow = if (moving) (10 + 4 * sin((now - since) / 230.0)).toFloat() * dp else 8 * dp
+                // It closes in from outside in a third of a second, which leads the eye to the button.
+                val near = if (moving) settle((now - since) / 340f) else 1f
+                val grow = if (moving) (10 + 4 * sin((now - since) / 230.0)).toFloat() * dp + (1 - near) * 56 * dp else 8 * dp
                 box.inset(-grow, -grow)
+                val strong = (255 * (0.25f + 0.75f * near)).toInt()
                 val edge = 4 * dp
                 if (box.left < edge) box.left = edge; if (box.right > width - edge) box.right = width - edge
                 val round = minOf(box.height() / 2, 34 * dp)
-                line.color = INK; line.strokeWidth = 11 * dp; canvas.drawRoundRect(box, round, round, line)
-                line.color = MARIGOLD; line.strokeWidth = 7 * dp; canvas.drawRoundRect(box, round, round, line)
-                if (moving) postInvalidateDelayed(33)
+                line.color = INK; line.alpha = strong; line.strokeWidth = 11 * dp; canvas.drawRoundRect(box, round, round, line)
+                line.color = MARIGOLD; line.alpha = strong; line.strokeWidth = 7 * dp; canvas.drawRoundRect(box, round, round, line)
+                if (moving) postInvalidateDelayed(if (near < 1f) 16 else 33)
             }
 
             val pad = 18 * dp
@@ -197,6 +205,10 @@ class Overlay(private val service: AccessibilityService) {
             val dots = if (progress != null) 20 * dp else 0f
             val tall = text.height + extra + dots
             val top = CaptionPlace.top(t, around, from, to, tall + 2 * pad, height, origin[1], dp) + pad
+            val eased = if (ValueAnimator.areAnimatorsEnabled()) settle((now - saidSince) / 220f) else 1f
+            val whole = canvas.saveLayerAlpha(from - 4 * dp, top - pad - 4 * dp, to + 4 * dp, top + tall + pad + 24 * dp, (255 * (0.35f + 0.65f * eased)).toInt())
+            canvas.translate(0f, (1 - eased) * 14 * dp)
+            if (eased < 1f) postInvalidateDelayed(16)
             fill.color = if (thinking) AMBER else INK
             canvas.drawRoundRect(RectF(from, top - pad, to, top + tall + pad), 22 * dp, 22 * dp, fill)
             // A light edge, or it disappears on a dark app.
@@ -221,6 +233,7 @@ class Overlay(private val service: AccessibilityService) {
                 if (back) { canvas.drawLine(x - 18 * dp, cy, x + 18 * dp, cy, line); canvas.drawLine(x - 18 * dp, cy, x - 7 * dp, cy - 10 * dp, line); canvas.drawLine(x - 18 * dp, cy, x - 7 * dp, cy + 10 * dp, line) }
                 else { canvas.drawLine(x, cy - 14 * dp, x, cy + 14 * dp, line); canvas.drawLine(x, cy - 14 * dp, x - 10 * dp, cy - 3 * dp, line); canvas.drawLine(x, cy - 14 * dp, x + 10 * dp, cy - 3 * dp, line) }
             }
+            canvas.restoreToCount(whole)
         }
     }
 

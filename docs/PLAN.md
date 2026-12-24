@@ -35,7 +35,9 @@
 
 ## Design
 
-Calm and warm, with one clear action per screen and large text. Cream `#FAF8F3`, ink `#172B2A`, teal `#00665D`. The circle is the logo and the pointer. No scores, no red, no time pressure.
+Calm and warm, with one clear action per screen and large text. Cream `#FAF8F3`, ink `#172B2A`, teal `#00665D`. A night look has its own colours, and `ThemeTest` checks that both can be read. The circle is the logo and the pointer. No points, no red, no time pressure.
+
+Movement (`Motion.kt`) shows what changed, then stops. Nothing blinks, buttons work from the start, and it all follows the phone's own animation setting.
 
 ## Known risks
 

@@ -66,6 +66,14 @@ object Dikhao {
         context.getSharedPreferences("dikhao", 0).edit().putBoolean("slowSpeech", enabled).apply()
     }
 
+    /** Dark colours. Null follows the phone. */
+    var night by mutableStateOf<Boolean?>(null); private set
+
+    fun chooseNight(on: Boolean) {
+        night = on
+        context.getSharedPreferences("dikhao", 0).edit().putBoolean("night", on).apply()
+    }
+
     fun setSpeech(enabled: Boolean) {
         speakAloud = enabled
         context.getSharedPreferences("dikhao", 0).edit().putBoolean("speak", enabled).apply()
@@ -78,6 +86,7 @@ object Dikhao {
         folder = File(context.filesDir, "lessons").apply { mkdirs() }
         speakAloud = context.getSharedPreferences("dikhao", 0).getBoolean("speak", true)
         slowSpeech = context.getSharedPreferences("dikhao", 0).getBoolean("slowSpeech", false)
+        context.getSharedPreferences("dikhao", 0).let { if (it.contains("night")) night = it.getBoolean("night", false) }
         val saved = context.getSharedPreferences("dikhao", 0).getString("language", null)
         if (saved == null) page = Page.Language else language = saved
         lessons += folder.listFiles { f -> f.extension == "json" }.orEmpty().sortedByDescending { it.lastModified() }.mapNotNull { f -> runCatching { Lesson.fromJson(f.readText()) }.getOrNull() }

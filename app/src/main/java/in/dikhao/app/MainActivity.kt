@@ -13,7 +13,7 @@ import `in`.dikhao.app.ui.DikhaoApp
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
-        // Our screens are always light, so the clock and battery must stay dark even when the phone is in dark mode.
+        // DikhaoApp then makes the clock and battery dark or light to suit its own colours.
         val light = SystemBarStyle.light(Color.TRANSPARENT, Color.TRANSPARENT)
         enableEdgeToEdge(light, light)
         super.onCreate(savedInstanceState)
