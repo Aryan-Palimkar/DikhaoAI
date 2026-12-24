@@ -10,7 +10,11 @@ if (existsSync(join(root, '.env.local'))) process.loadEnvFile(join(root, '.env.l
 const jobs = { '/api/health': (await import('./api/health.js')).default, '/api/lesson': (await import('./api/lesson.js')).default, '/api/rescue': (await import('./api/rescue.js')).default }
 const types = { '.html': 'text/html', '.css': 'text/css', '.js': 'text/javascript', '.svg': 'image/svg+xml', '.png': 'image/png', '.mp4': 'video/mp4', '.woff2': 'font/woff2' }
 
+// The same safety headers as the hosted site, so that a blocked script or style shows up here first.
+const safety = JSON.parse(await readFile(join(root, 'vercel.json'), 'utf8')).headers[0].headers
+
 createServer(async (req, res) => {
+  for (const { key, value } of safety) res.setHeader(key, value)
   res.status = (code) => ((res.statusCode = code), res)
   res.json = (body) => res.setHeader('content-type', 'application/json').end(JSON.stringify(body))
   const path = new URL(req.url, 'http://x').pathname

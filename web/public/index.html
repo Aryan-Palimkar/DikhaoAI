@@ -3,15 +3,17 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="theme-color" content="#faf8f3">
+  <meta name="theme-color" content="#f5f6f6" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#101413" media="(prefers-color-scheme: dark)">
   <title>Dikhao • दिखाओ — Learn by doing</title>
-  <meta name="description" content="Show a task once. Practise it with live guidance, then try on your own. A browser exercise for Dikhao, the Android learning assistant.">
+  <meta name="description" content="Show a phone task once. Practise it with a ring on the next button, then try on your own. Try Dikhao online or download the Android app.">
+  <link rel="icon" href="/logo.svg" type="image/svg+xml">
   <link rel="stylesheet" href="/style.css">
   <script type="module" src="/app.js"></script>
 </head>
 <body>
   <header>
-    <a class="brand" href="/" aria-label="Dikhao"><i class="mark"></i>Dikhao <span lang="hi">दिखाओ</span></a>
+    <a class="brand" href="/"><img src="/logo.svg" alt="" width="36" height="36">Dikhao <span lang="hi">दिखाओ</span></a>
     <nav aria-label="Language">
       <button lang="en" data-lang="en">English</button>
       <button lang="hi" data-lang="hi">हिन्दी</button>
@@ -26,16 +28,13 @@
       <div id="details"></div>
       <div id="actions"></div>
       <p id="note" class="small" role="status"></p>
-      <button id="watch" aria-haspopup="dialog" aria-controls="demo" class="link"></button>
+      <div id="links"></div>
     </section>
-    <section id="playground" aria-label="Practice Clock">
+    <section id="playground">
       <div class="guide" role="status" aria-live="polite" aria-atomic="true">
-        <i class="mark"></i><div><strong id="guide-label"></strong><div id="cue"></div></div>
+        <img src="/logo.svg" alt="" width="36" height="36"><div><strong id="guide-label"></strong><div id="cue"></div></div>
       </div>
-      <div class="clock">
-        <div id="tabs"></div>
-        <div id="face"></div>
-      </div>
+      <div class="phone"><div id="screen"></div></div>
       <button class="link" id="reset"></button>
     </section>
   </main>
@@ -48,9 +47,6 @@
     <p id="film-info"></p>
     <a href="/dikhao.mp4" id="film-link"></a>
   </dialog>
-  <footer>
-    <p id="scope"></p>
-    <a href="https://github.com/Aryan-Palimkar/DikhaoAI">GitHub ↗</a>
-  </footer>
+  <footer><p id="scope"></p></footer>
 </body>
 </html>
