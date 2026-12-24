@@ -138,12 +138,9 @@ private fun depth(page: Page) = when (page) {
 private fun Pages() {
     BackHandler(Dikhao.page != Page.Home && Dikhao.page != Page.Language) { Dikhao.cancel() }
     Surface(Modifier.fillMaxSize(), color = Cream) {
-        var turn by rememberSaveable { mutableStateOf(0) }
-        LaunchedEffect(Dikhao.page::class) { turn++ }
-        Light(turn)
         AnimatedContent(Dikhao.page, contentKey = { it::class }, label = "page", transitionSpec = {
             val way = if (depth(targetState) >= depth(initialState)) 1 else -1
-            (slideInHorizontally(tween(380, easing = FastOutSlowInEasing)) { way * it / 9 } + fadeIn(tween(260, 60))) togetherWith
+            (slideInHorizontally(tween(280, easing = FastOutSlowInEasing)) { way * it / 9 } + fadeIn(tween(180, 35))) togetherWith
                 (slideOutHorizontally(tween(260, easing = FastOutSlowInEasing)) { -way * it / 14 } + fadeOut(tween(140)))
         }) { page ->
             when (page) {
@@ -168,29 +165,29 @@ private fun Pages() {
 
 /** One idea per screen: something to read, then the main action fixed at the bottom. */
 @Composable
-private fun PageFrame(actions: @Composable ColumnScope.() -> Unit = {}, content: @Composable ColumnScope.() -> Unit) =
+internal fun PageFrame(actions: @Composable ColumnScope.() -> Unit = {}, content: @Composable ColumnScope.() -> Unit) =
     BoxWithConstraints(Modifier.fillMaxSize().safeDrawingPadding(), contentAlignment = Alignment.TopCenter) {
         val compact = maxHeight < 500.dp || LocalDensity.current.fontScale > 1.35f
         val frame = Modifier.widthIn(max = 600.dp).fillMaxSize().padding(horizontal = 20.dp)
         val scroll = rememberScrollState()
         Column(if (compact) frame.verticalScroll(scroll) else frame) {
             val body = if (compact) Modifier else Modifier.weight(1f).verticalScroll(scroll)
-            Column(body.fillMaxWidth().rises(18.dp).padding(top = 20.dp, bottom = 16.dp), Arrangement.spacedBy(16.dp), content = content)
-            Column(Modifier.fillMaxWidth().rises(36.dp, 90).padding(bottom = 16.dp), Arrangement.spacedBy(10.dp), content = actions)
+            Column(body.fillMaxWidth().padding(top = 12.dp, bottom = 16.dp), Arrangement.spacedBy(12.dp), content = content)
+            Column(Modifier.fillMaxWidth().padding(bottom = 12.dp), Arrangement.spacedBy(10.dp), content = actions)
         }
     }
 
 @Composable
-private fun Main(text: String, press: () -> Unit) {
+internal fun Main(text: String, press: () -> Unit) {
     val touch = remember { MutableInteractionSource() }
-    Button(press, Modifier.fillMaxWidth().heightIn(min = 64.dp).gives(touch), shape = RoundedCornerShape(20.dp), interactionSource = touch) { Text(text, style = MaterialTheme.typography.labelLarge, textAlign = TextAlign.Center) }
+    Button(press, Modifier.fillMaxWidth().heightIn(min = 54.dp).gives(touch), shape = RoundedCornerShape(17.dp), interactionSource = touch) { Text(text, style = MaterialTheme.typography.labelLarge, textAlign = TextAlign.Center) }
 }
 
 @Composable
-private fun Second(text: String, press: () -> Unit) {
+internal fun Second(text: String, press: () -> Unit) {
     val touch = remember { MutableInteractionSource() }
-    OutlinedButton(press, Modifier.fillMaxWidth().heightIn(min = 60.dp).gives(touch), shape = RoundedCornerShape(20.dp), border = BorderStroke(2.dp, Teal), interactionSource = touch,
-        colors = ButtonDefaults.outlinedButtonColors(containerColor = Cream, contentColor = Ink)) { Text(text, style = MaterialTheme.typography.labelLarge, textAlign = TextAlign.Center) }
+    OutlinedButton(press, Modifier.fillMaxWidth().heightIn(min = 52.dp).gives(touch), shape = RoundedCornerShape(17.dp), border = BorderStroke(1.dp, Line), interactionSource = touch,
+        colors = ButtonDefaults.outlinedButtonColors(containerColor = Card, contentColor = Ink)) { Text(text, style = MaterialTheme.typography.labelLarge, textAlign = TextAlign.Center) }
 }
 
 /** A switch that is off must not look broken. */
@@ -199,19 +196,19 @@ private fun OnOff(on: Boolean) = Switch(on, null, colors = SwitchDefaults.colors
 
 /** Smaller choices, together in one card. */
 @Composable
-private fun Choices(content: @Composable ColumnScope.() -> Unit) =
-    Surface(shape = RoundedCornerShape(20.dp), color = Card, border = BorderStroke(1.dp, Line), modifier = Modifier.fillMaxWidth()) { Column(content = content) }
+internal fun Choices(content: @Composable ColumnScope.() -> Unit) =
+    Surface(shape = RoundedCornerShape(17.dp), color = Card, border = BorderStroke(1.dp, Line), modifier = Modifier.fillMaxWidth()) { Column(content = content) }
 
 @Composable
-private fun Choice(text: String, color: Color = Ink, press: () -> Unit) =
-    Row(Modifier.fillMaxWidth().clickable(role = Role.Button, onClick = press).heightIn(min = 60.dp).padding(horizontal = 18.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+internal fun Choice(text: String, color: Color = Ink, press: () -> Unit) =
+    Row(Modifier.fillMaxWidth().clickable(role = Role.Button, onClick = press).heightIn(min = 52.dp).padding(horizontal = 18.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
         Text(text, Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge, color = color)
         Text("›", style = MaterialTheme.typography.headlineMedium, color = Teal)
     }
 
 @Composable
-private fun OnOffChoice(text: String, on: Boolean, note: String? = null, set: (Boolean) -> Unit) =
-    Row(Modifier.fillMaxWidth().toggleable(on, role = Role.Switch, onValueChange = set).heightIn(min = 60.dp).padding(horizontal = 18.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+internal fun OnOffChoice(text: String, on: Boolean, note: String? = null, set: (Boolean) -> Unit) =
+    Row(Modifier.fillMaxWidth().toggleable(on, role = Role.Switch, onValueChange = set).heightIn(min = 52.dp).padding(horizontal = 18.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f).padding(end = 12.dp)) {
             Body(text)
             if (note != null) Text(note, style = MaterialTheme.typography.bodyMedium, color = Quiet)
@@ -220,15 +217,15 @@ private fun OnOffChoice(text: String, on: Boolean, note: String? = null, set: (B
     }
 
 @Composable
-private fun Between() = HorizontalDivider(color = Line)
+internal fun Between() = HorizontalDivider(color = Line)
 
 @Composable
-private fun Big(text: String) = Text(text, style = MaterialTheme.typography.headlineLarge)
+internal fun Big(text: String) = Text(text, style = MaterialTheme.typography.headlineLarge)
 @Composable
-private fun Body(text: String, color: Color = Ink) = Text(text, style = MaterialTheme.typography.bodyLarge, color = color)
+internal fun Body(text: String, color: Color = Ink) = Text(text, style = MaterialTheme.typography.bodyLarge, color = color)
 
 @Composable
-private fun AppIcon(app: String, size: Dp = 56.dp) {
+internal fun AppIcon(app: String, size: Dp = 44.dp) {
     val context = LocalContext.current
     val image = remember(app) {
         runCatching {
@@ -240,7 +237,7 @@ private fun AppIcon(app: String, size: Dp = 56.dp) {
 }
 
 @Composable
-private fun VoicePreview(language: String, message: String, label: String) {
+internal fun VoicePreview(language: String, message: String, label: String) {
     val context = LocalContext.current
     val lifecycle = (context as? androidx.activity.ComponentActivity)?.lifecycle
     var state by remember(language, message, Dikhao.slowSpeech) { mutableStateOf<Voice.State?>(null) }
@@ -373,7 +370,7 @@ private fun Home() {
                         Text(t("नमूना पाठ  •  ऑफ़लाइन", "Sample lesson  •  Offline"), style = MaterialTheme.typography.bodyMedium, color = Color(0xFFE1EFEB))
                     }
                     Text(sample.goal.inLanguage(Dikhao.language), style = MaterialTheme.typography.headlineMedium, color = Color.White)
-                    Button({ Dikhao.page = Page.Ready(sample) }, Modifier.fillMaxWidth().heightIn(min = 60.dp),
+                    Button({ Dikhao.page = Page.Ready(sample) }, Modifier.fillMaxWidth().heightIn(min = 52.dp),
                         shape = RoundedCornerShape(17.dp), colors = ButtonDefaults.buttonColors(containerColor = Marigold, contentColor = Color(0xFF172B2A))) {
                         Text(t("पाठ आज़माएँ", "Try a lesson"), textAlign = TextAlign.Center)
                     }
@@ -435,7 +432,7 @@ private fun Numbered(n: Int, text: String, note: String? = null) = Row(verticalA
 }
 
 @Composable
-private fun Panel(content: @Composable ColumnScope.() -> Unit) = Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(Mint).padding(18.dp), Arrangement.spacedBy(8.dp), content = content)
+internal fun Panel(content: @Composable ColumnScope.() -> Unit) = Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(17.dp)).background(Mint).padding(18.dp), Arrangement.spacedBy(8.dp), content = content)
 
 @Composable
 private fun ChooseApp() {
@@ -726,7 +723,7 @@ private fun Score(title: String, turns: Int, now: Boolean, modifier: Modifier, f
     // Counts from last time to this time, so that the change is seen and not only read.
     var shown by rememberSaveable { mutableStateOf(from) }
     LaunchedEffect(Unit) { delay(700); while (shown != turns) { shown += if (shown > turns) -1 else 1; delay(260) } }
-    Column(modifier.clip(RoundedCornerShape(20.dp)).background(if (now) Teal else Mint).padding(16.dp)) {
+    Column(modifier.clip(RoundedCornerShape(17.dp)).background(if (now) Teal else Mint).padding(16.dp)) {
         val ink = if (now) OnTeal else Ink
         Text(title, style = MaterialTheme.typography.bodyMedium, color = ink)
         AnimatedContent(shown, label = "turns", transitionSpec = { (slideInVertically { it / 2 } + fadeIn(tween(160))) togetherWith (slideOutVertically { -it / 2 } + fadeOut(tween(120))) }) {

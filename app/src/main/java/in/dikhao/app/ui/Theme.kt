@@ -24,12 +24,12 @@ class Palette(
 )
 
 val Day = Palette(
-    cream = Color(0xFFFAF8F3), card = Color.White, mint = Color(0xFFE1EFEB), deep = Color(0xFF172B2A), line = Color(0xFFDFDACE),
-    ink = Color(0xFF172B2A), quiet = Color(0xFF52625F), teal = Color(0xFF00665D), onTeal = Color.White, marigold = Color(0xFFFFA000),
+    cream = Color(0xFFF5F6F6), card = Color.White, mint = Color(0xFFE3F4E9), deep = Color(0xFF151C19), line = Color(0xFFE1E5E3),
+    ink = Color(0xFF151C19), quiet = Color(0xFF525C58), teal = Color(0xFF175742), onTeal = Color.White, marigold = Color(0xFFFFA000),
 )
 val Night = Palette(
-    cream = Color(0xFF0E1918), card = Color(0xFF172625), mint = Color(0xFF1C3633), deep = Color(0xFF1C3633), line = Color(0xFF3A524E),
-    ink = Color(0xFFF5F1E8), quiet = Color(0xFFB9C7C3), teal = Color(0xFF7ADBCB), onTeal = Color(0xFF06302B), marigold = Color(0xFFFFB433),
+    cream = Color(0xFF101413), card = Color(0xFF1D2421), mint = Color(0xFF223C30), deep = Color(0xFF223C30), line = Color(0xFF3A524E),
+    ink = Color(0xFFF5F8F6), quiet = Color(0xFFB9C7C3), teal = Color(0xFFA5E5BC), onTeal = Color(0xFF06302B), marigold = Color(0xFFFFB433),
 )
 
 private val LocalPalette = compositionLocalOf { Day }
@@ -61,13 +61,15 @@ fun DikhaoTheme(night: Boolean, content: @Composable () -> Unit) {
 }
 
 /** How long a change between day and night takes. */
-const val LOOK_MS = 650
+const val LOOK_MS = 420
 
 private val Letters = Typography(
-    headlineLarge = TextStyle(fontSize = 32.sp, lineHeight = 44.sp, fontWeight = FontWeight.Bold),
-    headlineMedium = TextStyle(fontSize = 27.sp, lineHeight = 38.sp, fontWeight = FontWeight.Bold),
-    titleLarge = TextStyle(fontSize = 21.sp, lineHeight = 31.sp, fontWeight = FontWeight.SemiBold),
-    bodyLarge = TextStyle(fontSize = 19.sp, lineHeight = 30.sp),
-    bodyMedium = TextStyle(fontSize = 17.sp, lineHeight = 26.sp),
-    labelLarge = TextStyle(fontSize = 20.sp, lineHeight = 28.sp, fontWeight = FontWeight.SemiBold),
+    headlineLarge = TextStyle(fontSize = 28.sp, lineHeight = 35.sp, letterSpacing = (-0.65).sp, fontWeight = FontWeight.Bold),
+    headlineMedium = TextStyle(fontSize = 23.sp, lineHeight = 30.sp, letterSpacing = (-0.4).sp, fontWeight = FontWeight.SemiBold),
+    titleLarge = TextStyle(fontSize = 18.sp, lineHeight = 24.sp, letterSpacing = (-0.15).sp, fontWeight = FontWeight.SemiBold),
+    titleMedium = TextStyle(fontSize = 16.sp, lineHeight = 22.sp, fontWeight = FontWeight.SemiBold),
+    bodyLarge = TextStyle(fontSize = 16.sp, lineHeight = 23.sp),
+    bodyMedium = TextStyle(fontSize = 14.sp, lineHeight = 20.sp),
+    labelLarge = TextStyle(fontSize = 16.sp, lineHeight = 22.sp, fontWeight = FontWeight.SemiBold),
+    labelMedium = TextStyle(fontSize = 13.sp, lineHeight = 18.sp, fontWeight = FontWeight.Medium),
 )

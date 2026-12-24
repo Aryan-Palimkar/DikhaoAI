@@ -1,9 +1,9 @@
 <resources>
     <string name="app_name">Dikhao</string>
     <string name="service_description">Dikhao सिर्फ़ सिखाते या सीखते समय उस ऐप के बटन देखता है, सही बटन पर गोला बनाता है और बोलकर बताता है। यह आपकी जगह कभी बटन नहीं दबाता।\n\nDikhao looks at an app\'s buttons only while you are teaching or learning. It never taps for you.</string>
-    <color name="cream">#FAF8F3</color>
+    <color name="launcher">#DDF6C4</color>
     <style name="Theme.Dikhao" parent="android:Theme.Material.Light.NoActionBar">
-        <item name="android:windowBackground">#FAF8F3</item>
+        <item name="android:windowBackground">#F5F6F6</item>
         <item name="android:windowLightStatusBar">true</item>
     </style>
 </resources>

@@ -17,6 +17,9 @@ import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
+import androidx.compose.ui.res.painterResource
+import `in`.dikhao.app.R
 import androidx.compose.foundation.interaction.InteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Box
@@ -69,32 +72,6 @@ import kotlin.math.sin
 
 // Everything here moves once and then rests. Nothing blinks, and text never moves while it is being read.
 // If animations are turned off on the phone, all of it appears at once.
-
-/** Soft bands of light behind the page. They drift when the page changes and stay still otherwise. */
-@Composable
-fun Light(turn: Int) {
-    val drift = animateFloatAsState(turn * 0.8f, tween(1400, easing = FastOutSlowInEasing), label = "light")
-    val warm = Marigold; val cool = Teal; val strength = if (Cream == Night.cream) 0.16f else 0.11f
-    Canvas(Modifier.fillMaxSize()) {
-        val move = drift.value
-        band(0.02f, 0.26f, 0.20f, move, warm.copy(alpha = strength))
-        band(0.13f, 0.05f, 0.13f, move + 1.7f, cool.copy(alpha = strength * 0.6f))
-        band(0.98f, 0.74f, 0.20f, move + 3.1f, warm.copy(alpha = strength * 0.8f))
-    }
-}
-
-private fun DrawScope.band(from: Float, to: Float, thick: Float, phase: Float, color: Color) {
-    val w = size.width; val h = size.height
-    val a = h * (from + 0.035f * sin(phase)); val b = h * (to + 0.035f * cos(phase)); val t = h * thick
-    val path = Path().apply {
-        moveTo(0f, a)
-        cubicTo(w * 0.35f, a + h * 0.10f * cos(phase), w * 0.6f, b - h * 0.12f * sin(phase + 1f), w, b)
-        lineTo(w, b + t * 0.5f)
-        cubicTo(w * 0.62f, b + t * 0.6f, w * 0.38f, a + t * 1.1f, 0f, a + t)
-        close()
-    }
-    drawPath(path, Brush.verticalGradient(listOf(color, color.copy(alpha = 0f)), minOf(a, b), maxOf(a, b) + t))
-}
 
 /** Changes to the other look, which opens as a growing circle from the given place. */
 val LocalNewLook = staticCompositionLocalOf<(Offset, Boolean) -> Unit> { { _, _ -> } }
@@ -165,6 +142,10 @@ fun Modifier.rises(from: Dp, after: Int = 0): Modifier {
  */
 @Composable
 fun Mark(size: Dp, draws: Boolean = false, works: Boolean = false, cheers: Boolean = false) {
+    if (!works && !cheers) {
+        Image(painterResource(R.drawable.icon_ring), null, Modifier.size(size).then(if (draws) Modifier.rises(6.dp) else Modifier))
+        return
+    }
     val ring = remember { Animatable(if (draws || cheers) 0f else 1f) }
     LaunchedEffect(Unit) { ring.animateTo(1f, tween(750, 80, FastOutSlowInEasing)) }
     val cheer = remember { Animatable(0f) }
@@ -194,7 +175,7 @@ fun Mark(size: Dp, draws: Boolean = false, works: Boolean = false, cheers: Boole
 @Composable
 fun SunAndMoon() {
     val night = LocalNight.current
-    Canvas(Modifier.size(116.dp, 60.dp)) {
+    Canvas(Modifier.size(82.dp, 48.dp)) {
         val f = night()
         val h = size.height; val w = size.width
         val dark = Color(0xFF172B2A); val sky = lerp(Color(0xFFF3D9A4), Color(0xFF24504B), f); val edge = lerp(Color(0xFF8A6A2B), Color(0xFF7ADBCB), f)
