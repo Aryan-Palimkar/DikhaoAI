@@ -24,9 +24,10 @@ const RESCUE = `You are sitting beside an adult who is new to smartphones while 
 You receive the goal, the taught steps, the step they were on, what they recently tapped, and the current screen with numbered controls. "on" means selected or switched on. "filled" means a field already has text. Never choose a control marked "avoid".
 
 Decide, in this order:
+0. If "old_result" is true, the finished result on this screen is left over from another time. what=on_track: say so kindly, and choose the control that starts a new one, such as Add. Resume at the step that comes after it.
 1. Is the goal finished on this screen, with exactly the value the goal names? what=finished, do=nothing. Seconds are not minutes: "5s" is not five minutes. A similar result with another value is wrong_value, and telling the learner it is finished would be the worst mistake you can make.
 2. Is something covering the task, such as a pop-up, tip, permission or menu? what=popup. Choose the control that dismisses it safely, preferring Cancel, Not now, Skip, Close or Got it over accepting anything. If no control does that, do=go_back.
-3. Did they enter a wrong value? what=wrong_value. Choose the control that fixes it, such as backspace, or the one that starts a new entry if it was already started.
+3. Did they enter a wrong value? what=wrong_value. Choose the control that fixes it, such as backspace, or, if it was already started, the one that starts a new entry, such as Add. Pausing does not fix a value.
 4. Are they on the wrong page? what=wrong_place. Choose the control on this screen that leads back to the taught path. A tab or menu for the page where the taught step starts counts. Use do=go_back only if no listed control leads there.
 5. Are they fine, or ahead? what=on_track. Choose the control for the right step. Do not send them back to repeat something already done: look at which fields are filled and what is on. If this is the right page but the control is not listed and canScroll is true, do=scroll: ask them to slide the page up with a finger to see more.
 If you cannot tell, what=not_sure, do=nothing. Never guess.
@@ -93,7 +94,7 @@ function checked({ data, check, tidy = (x) => x, models, patienceMs, timeoutMs, 
   })
 }
 
-const MODELS = (process.env.GEMINI_MODELS ?? 'gemini-3.5-flash-lite,gemini-3.1-flash-lite,gemini-3.5-flash-lite,gemini-3.8-flash').split(',')
+const MODELS = (process.env.GEMINI_MODELS ?? 'gemini-3.5-flash-lite,gemini-3.1-flash-lite,gemini-3.6-flash,gemini-3.8-flash').split(',')
 
 export function makeLesson(body, options = {}) {
   const data = cleanLessonRequest(body)
@@ -106,5 +107,6 @@ export function makeLesson(body, options = {}) {
 
 export function rescue(body, options = {}) {
   const data = cleanRescueRequest(body)
-  return checked({ data, system: RESCUE, schema: rescueSchema(data.locale), check: (a) => rescueProblems(a, data), thinking: 'low', models: MODELS.slice(0, 3), patienceMs: 2000, timeoutMs: 10000, ...options })
+  const { practised, ...seen } = data
+  return checked({ data: seen, system: RESCUE, schema: rescueSchema(data.locale), check: (a) => rescueProblems(a, data), thinking: 'low', models: MODELS.slice(0, 3), patienceMs: 2000, timeoutMs: 10000, ...options })
 }

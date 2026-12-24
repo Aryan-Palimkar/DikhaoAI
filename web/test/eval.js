@@ -28,7 +28,8 @@ async function save(c) {
 }
 
 const pick = process.argv[2]
-const jobs = [...(pick === 'rescue' ? [] : lessons.map((c) => [lesson, c])), ...(pick === 'lesson' ? [] : rescues.map((c) => [save, c]))]
+const only = process.argv[3] ?? '' // part of a case name
+const jobs = [...(pick === 'rescue' ? [] : lessons.filter((c) => c.name.includes(only)).map((c) => [lesson, c])), ...(pick === 'lesson' ? [] : rescues.filter((c) => c.name.includes(only)).map((c) => [save, c]))]
 const rows = []
 let next = 0
 await Promise.all(Array.from({ length: Number(process.env.AT_ONCE ?? 2) }, async () => {

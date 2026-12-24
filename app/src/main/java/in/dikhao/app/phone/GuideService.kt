@@ -102,7 +102,7 @@ class GuideService : AccessibilityService() {
             AccessibilityEvent.TYPE_VIEW_CLICKED -> reader.target(event, screen)?.let { target ->
                 note("tap ${target.label} ${target.role}")
                 if (s is Teaching) s.recorder.onTap(target)
-                if (s is Learning) { s.guide.onTap(target, SystemClock.elapsedRealtime()); s.waitingSince = SystemClock.elapsedRealtime() }
+                if (s is Learning) { overlay.clear(); s.guide.onTap(target, SystemClock.elapsedRealtime()); s.waitingSince = SystemClock.elapsedRealtime() }
             }
             AccessibilityEvent.TYPE_VIEW_TEXT_CHANGED -> if (event.source?.isEditable == true && !event.isPassword) reader.target(event, screen)?.let { target ->
                 note("type in ${target.label}")

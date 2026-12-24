@@ -34,6 +34,9 @@ class Guide(val lesson: Lesson, private val language: String) {
     private var movedAt = 0L
     private var rescuesInARow = 0
     private val recent = ArrayDeque<String>()
+    /** Taught actions she really did this time. A result left over from yesterday must not count as success. */
+    private val done = mutableSetOf<Int>()
+    private val didMost get() = done.size * 2 >= path.size
     var wrongTurns = 0; private set
     var finished = false; private set
 
@@ -41,6 +44,7 @@ class Guide(val lesson: Lesson, private val language: String) {
         recent.addLast(target.label); if (recent.size > 6) recent.removeFirst()
         movedAt = now
         missingSince = null
+        if (path.getOrNull(at)?.action?.target?.sameAs(target) == true) done += at
         val way = wayBack
         if (way != null) {
             if (way.target != null && way.target.sameAs(target)) return resume(way.resume, target)
@@ -61,13 +65,13 @@ class Guide(val lesson: Lesson, private val language: String) {
         typedAt = now
         // Typing in another taught field is fine. Its own step will find it already filled.
         if (wayBack?.target?.sameAs(target) == true) resume(wayBack!!.resume, target)
-        if (path.any { it.action.types && it.action.target.sameAs(target) }) astray = false
+        path.forEachIndexed { i, p -> if (p.action.types && p.action.target.sameAs(target)) { done += i; astray = false } }
     }
 
     fun look(screen: Screen, now: Long): Cue {
         if (finished) return Cue.Done
         // Checked before anything else, because a tip or a list can cover the result a moment later.
-        if (at >= path.size && looksFinished(screen)) { finished = true; return Cue.Done }
+        if (at >= path.size && didMost && looksFinished(screen)) { finished = true; return Cue.Done }
         if (asking) return Cue.Wait
         wayBack?.let { way ->
             if (way.since == 0L) way.since = now
@@ -116,7 +120,7 @@ class Guide(val lesson: Lesson, private val language: String) {
             .put("v", 1).put("app", lesson.appName).put("locale", language).put("goal", lesson.goal.inLanguage(language))
             .put("steps", JSONArray(lesson.steps.map { s -> JSONObject().put("say", s.say.inLanguage(language)).put("controls", JSONArray(s.actions.map { it.target.label })) }))
             .put("current", (path.getOrNull(at)?.step ?: lesson.steps.lastIndex) + 1)
-            .put("recent", JSONArray(recent.toList()))
+            .put("practised", didMost).put("oldResult", !didMost && looksFinished(screen)).put("recent", JSONArray(recent.toList()))
             .put("screen", JSONObject().put("title", screen.title).put("canScroll", screen.canScroll).put("texts", JSONArray(screen.texts.take(15))).put("controls", JSONArray(screen.controls.take(60).map {
                 JSONObject().put("label", it.label).put("role", it.role.wire).put("on", it.on).put("filled", it.filled).put("symbol", it.symbol)
             })))
@@ -133,7 +137,7 @@ class Guide(val lesson: Lesson, private val language: String) {
         val control = asked.controls.getOrNull(answer.getInt("control") - 1)
         when {
             // The AI alone may not declare success. Every step must be done, or the screen must look like the end of the demonstration.
-            answer.getString("what") == "finished" && (at >= path.size || looksFinished(now)) -> finished = true
+            answer.getString("what") == "finished" && didMost && (at >= path.size || looksFinished(now)) -> finished = true
             answer.getString("do") in listOf("tap", "type") && control != null -> wayBack = WayBack(Target.of(control, asked), say, false, resume, now.shape)
             answer.getString("do") == "go_back" -> wayBack = WayBack(null, say, true, resume, now.shape)
             answer.getString("do") == "scroll" && now.canScroll -> wayBack = WayBack(null, say, false, resume, now.shape, scroll = true)

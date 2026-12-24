@@ -23,7 +23,10 @@ data class Screen(
     val canScroll: Boolean = false,
 ) {
     /** Changes when the person reaches a different screen, but not when a clock ticks. */
-    val shape: String get() = title + controls.joinToString("|") { it.id + it.label + it.on }
+    val shape: String get() = steady(title) + controls.joinToString("|") { it.id + (if (it.role == Role.KEY) it.label else steady(it.label)) + it.on }
+
+    private fun steady(text: String) = text.replace(NUMBERS, "#")
+    private companion object { val NUMBERS = Regex("\\d+") }
 }
 
 /** How to find a control again on another day, without using its old position. */

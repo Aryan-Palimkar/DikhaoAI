@@ -86,6 +86,13 @@ class GuideTest {
         assertTrue("every step was done and the AI agrees", g.finished)
     }
 
+    @Test fun aResultLeftFromBeforeIsNotSuccess() {
+        look(saved()); assertEquals(Cue.AskAi, look(saved(), 1300))
+        assertTrue(g.request(saved()).getBoolean("oldResult"))
+        g.onAnswer(JSONObject(mapOf("what" to "finished", "do" to "nothing", "control" to 0, "resume" to 4, "say" to "x")), saved(), saved())
+        assertFalse(g.finished)
+    }
+
     @Test fun aLateAnswerIsDroppedWhenSheHasMovedOn() {
         point(people()); g.onTap(t("Organize", Role.TAB), now)
         look(organize())
@@ -171,6 +178,12 @@ class RecorderTest {
         r.onScreen(form(), 0); r.onTap(t("Save")); r.onScreen(Screen("c", "Create contact", listOf(b("Cancel"), b("Save"), b("First name"), b("Phone"), b("More options"))), 900); r.onScreen(saved(), 1000); r.onScreen(Screen("c", "", listOf(b("Close Popup Window"))), 1200)
         val lesson = (r.lessonFrom(answer(listOf("E2")), "id") as Recorder.Draft.Ready).lesson
         assertEquals(setOf("Edit contact", "Call", "Text", "Video"), lesson.finish)
+    }
+
+    @Test fun aRunningClockIsNotANewScreenEverySecond() {
+        val r = Recorder("c", "Clock")
+        repeat(60) { r.onScreen(Screen("c", "Stopwatch", listOf(b("34:%02d".format(it)), b("Pause"))), it * 1000L) }
+        assertEquals(1, r.request(listOf("hi")).getJSONArray("events").length())
     }
 
     @Test fun refusesEventsThatDidNotHappen() {

@@ -7,44 +7,63 @@ Show me once. Let me try. Help me when I get stuck.
 
 ## How it works
 
-1. **Show.** A family member does a task once in the real app.
-2. **AI learns it.** The AI works out the goal, the steps that mattered and the mistakes to ignore, then writes a short lesson.
-3. **Check.** The family member sees why each step is there, then approves it.
-4. **Practise.** Dikhao circles the next button on the live screen and speaks in the learner's language. After a wrong turn, it guides them back.
-5. **Try alone.** The next attempt starts with no hints.
+1. **Show.** A family member does a task once in the real app. No special steps, and slips are fine.
+2. **AI learns it.** The AI works out the goal and the steps that mattered, and leaves the slips out.
+3. **Check.** The family member sees each step and why it is there, then approves it.
+4. **Practise.** Dikhao circles the next button on the live screen and speaks in Hindi or English.
+5. **Get rescued.** If the learner opens the wrong thing or a pop-up appears, the AI reads the screen they are on and shows the way back. Nobody has to teach the mistakes.
+6. **Try alone.** The next attempt has no hints unless they ask or get stuck.
 
 The learner makes every tap. Dikhao never taps for them.
 
 ## Where the AI is
 
-The AI turns a messy demonstration into a lesson. Change the demonstration and the lesson changes. Every step must point to something that really happened, and if part of the task is missing, the AI asks instead of guessing.
+| Job | What the AI gets | What it returns | What stops a wrong answer |
+|---|---|---|---|
+| Lesson | Buttons pressed and screens seen, in order | Goal, steps, reasons, what to leave out | Every step must match something that really happened. If the task looks unfinished, it asks. |
+| Rescue | The lesson and the buttons now on the screen | What happened, what to press, what to say | The button must be on the screen and match the words. It never points to Delete, Pay or Send unless that was taught. |
 
-Finding buttons, drawing the circle and speaking are ordinary phone code, so an approved lesson works offline.
+Following the taught path, finding buttons, drawing the circle and speaking are ordinary phone code. They work offline, with a simpler way back when the AI cannot be reached.
 
 ## Status
 
 | Part | State |
 |---|---|
-| Circle, wrong-tab recovery and Hindi voice in the real Clock app | Works on an Android 15 emulator, using a fixed test script |
-| Recording a demonstration | Not built |
-| AI lesson from a demonstration | Not built |
-| Review, guided practice and retry | Not built |
-| Hindi and English app | Not built |
-| Public demo | Not built |
+| Record, AI lesson, review, guided practice, AI rescue | Works on an Android 15 emulator: saving a contact and setting a timer |
+| Try alone, and practice without the AI | First steps checked on the emulator, not a full run |
+| Hindi and English app | Built. Only Hindi has been tried. |
+| Real phones, other brands, a phone set to Hindi | Not tested |
+| Hosted AI server and public demo | Not built |
+
+Nothing is mocked. The contacts used in testing are made up.
 
 ## Run
 
-Needs Java 17+ and the Android SDK (platform 36, build tools 36.0.0). Put your SDK path in `local.properties` as `sdk.dir=...`.
+Needs Java 17+, Node 22+, the Android SDK (platform 36, build tools 36.0.0) and a Gemini API key.
 
-```bash
-./gradlew testDebugUnitTest assembleDebug
-adb install -r app/build/outputs/apk/debug/app-debug.apk
-```
+1. Put `GEMINI_API_KEY=...` in `web/.env.local` and start the AI server:
+
+   ```bash
+   cd web
+   npm run dev
+   ```
+
+2. Put your SDK path in `local.properties` as `sdk.dir=...`, then build and install on an emulator:
+
+   ```bash
+   ./gradlew testDebugUnitTest assembleDebug
+   adb install -r app/build/outputs/apk/debug/app-debug.apk
+   ```
+
+`npm test` checks the server rules. `npm run eval` scores the AI on made-up demonstrations and screens, using your key.
 
 ## Privacy
 
-Dikhao watches only during a session you start, and only in the Clock app. It takes no screenshots, and will send the AI only simple events such as "Timer opened" or "120 seconds shown".
+- Dikhao looks only while someone is teaching or learning, and only at that app. Banking and payment apps are left out.
+- The AI gets button names and short text from the screen. It never gets screenshots or what was typed.
+- Names in contact and message lists, long numbers and email addresses are removed first. This is not perfect, so practise with made-up details.
+- Google may use data sent on Gemini's free plan to improve its products.
 
 ## Built with
 
-Kotlin and Android AccessibilityService. See [docs/PLAN.md](docs/PLAN.md) for what comes next.
+Kotlin, Jetpack Compose, Android AccessibilityService, Node.js and Gemini. See [docs/PLAN.md](docs/PLAN.md) for what comes next.

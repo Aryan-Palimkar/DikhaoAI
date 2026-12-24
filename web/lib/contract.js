@@ -160,6 +160,8 @@ export function cleanRescueRequest(body) {
     goal: cleanText(body.goal, 120),
     steps,
     current: body.current,
+    practised: body.practised === true,
+    ...(body.oldResult === true && { old_result: true }),
     recent: texts(body.recent, 6),
     screen: {
       title: cleanText(s.title),
@@ -194,13 +196,14 @@ export const rescueSchema = (locale) => ({
 // Dikhao never points at these unless the family member's own lesson includes that button.
 const RISKY = /\b(pay|buy|purchase|subscribe|send|transfer|uninstall|erase|reset|delete|remove|install|block|sign ?out|log ?out)\b|भुगतान|खरीद|भेज|हटा|मिटा|डिलीट|इंस्टॉल|रीसेट|ब्लॉक|काढ|पाठव/i
 
-const BLAME = /गलत|ग़लत|गलती|चुकी|चूक|\b(wrong|mistake|incorrect)\b/i
+const BLAME = /गलत|ग़लत|गलती|चूक|\b(wrong|mistake|incorrect)\b/i
 
 export function rescueProblems(answer, request) {
   const out = []
   const { controls } = request.screen
   if (!answer?.say?.trim() || answer.say.length > 260) out.push('say is missing or too long')
   if (BLAME.test(answer?.say)) out.push('say blames the learner; describe where they are instead')
+  if (answer?.what === 'finished' && !request.practised) out.push('they have not done the steps yet, so the result on the screen is an old one; find the control that starts the task again')
   if (!whole(answer?.resume, 1, request.steps.length)) out.push('resume is not a step')
   if (answer?.do === 'tap' || answer?.do === 'type') {
     const c = controls[answer.control - 1]
@@ -208,7 +211,6 @@ export function rescueProblems(answer, request) {
     else {
       if (c.avoid) out.push(`"${c.label}" is risky and was not taught`)
       const named = quoted(answer.say)
-      if (c.symbol && named.includes(c.label.toLowerCase())) out.push(`"${c.label}" cannot be seen on its button; say what the button does`)
       if (named.length && !c.symbol && c.label !== '[no name]' && !named.includes(c.label.toLowerCase())) out.push(`say names "${named[0]}" but control is "${c.label}"`)
       if (answer.do === 'type' && c.role !== 'field') out.push('can only type in a field')
     }
