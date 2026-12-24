@@ -6,7 +6,7 @@
 
 ## Next
 
-1. Host the AI server in Mumbai (Vercel region `bom1`) to keep it close, and point the app at it.
+1. Done: the web page and AI server run at https://dikhao-ai.vercel.app (Vercel, Mumbai). Every push to `main` deploys again.
 2. Try the current version on a real phone, including WhatsApp, and send a lesson to a different brand.
 3. A limit on AI use for the public demo.
 4. A more natural voice.

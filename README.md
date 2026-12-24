@@ -10,9 +10,9 @@ Show me once. Let me try. Help me when I get stuck.
 | | |
 |---|---|
 | **[Download the Android app](https://github.com/Aryan-Palimkar/DikhaoAI/releases/latest/download/dikhao.apk)** | Android 8 or newer. Allow installing, then turn on Dikhao under Settings > Accessibility. If it is greyed out: App info > menu > Allow restricted settings. For safe practice, add the pretend [Sample Chat](https://github.com/Aryan-Palimkar/DikhaoAI/releases/latest/download/sample-chat.apk). |
-| **Try it online** | Four ready tasks in a pretend phone: set a timer, save a number, send a photo that opens once, make text bigger. Or teach one your own way to the live AI. The public address is being set up. Until then: `cd web && npm run dev`, then open http://localhost:3000. |
+| **[Try it online](https://dikhao-ai.vercel.app)** | No install and no login. Four ready tasks in a pretend phone: set a timer, save a number, send a photo that opens once, make text bigger. Or teach one your own way to the live AI. |
 
-The app needs the AI server for making lessons. Until the server is public, the download can practise the timer sample, and makes lessons only when built for your own server (see Run).
+Making a lesson and getting AI help need the internet. Following a lesson does not.
 
 ## How it works
 
@@ -58,7 +58,7 @@ Following the taught path, finding buttons, drawing the circle and speaking are 
 | Samsung, Xiaomi and other brands, a phone set to Hindi, WhatsApp | Not tested |
 | Wrong presses | Tried on the emulator in Contacts and Clock: wrong tab, wrong person, menu, wrong box, saving an empty form, wrong number, a list opened over the form, closing the form halfway, Home, and turning the phone |
 | Demo video | [1:49, silent](web/public/dikhao.mp4): a real recording of the app and the live AI on the emulator, partly sped up |
-| Browser demo (`web/`) | Four pretend apps, each guided, alone, and taught to the live AI. Checked in Chrome on a computer, in English, Hindi and Marathi. Not hosted yet. |
+| Browser demo (`web/`) | Four pretend apps, each guided, alone, and taught to the live AI. Checked in Chrome on a computer, in English, Hindi and Marathi. Live on Vercel, in Mumbai, with the AI. |
 
 The two-minute timer lesson in the app is a fixed sample that works offline, and it is labelled so. The ready tasks in the browser demo are fixed samples too, and say so. Lessons made by showing a task are from the live AI. The contacts used in testing are made up.
 
@@ -73,7 +73,7 @@ Needs Java 17+, Node 22+, the Android SDK (platform 36, build tools 36.0.0) and 
    npm run dev
    ```
 
-2. Put your SDK path in `local.properties` as `sdk.dir=...`, then build and install on an emulator:
+2. Put your SDK path in `local.properties` as `sdk.dir=...`. The app uses the public server unless you add `dikhao.server=http://10.0.2.2:3000` there, which is your computer as seen from the emulator. Then build and install on an emulator:
 
    ```bash
    ./gradlew testDebugUnitTest assembleDebug

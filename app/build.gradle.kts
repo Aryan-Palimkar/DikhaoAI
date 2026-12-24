@@ -15,8 +15,8 @@ android {
         applicationId = "in.dikhao.app"
         minSdk = 26
         targetSdk = 36
-        versionCode = 3
-        versionName = "0.3"
+        versionCode = 4
+        versionName = "0.4"
         // The AI server: from local.properties, else the hosted one in gradle.properties, else this computer as seen from the emulator.
         buildConfigField("String", "SERVER", "\"${local.getProperty("dikhao.server") ?: providers.gradleProperty("dikhao.server").orNull?.takeIf { it.isNotBlank() } ?: "http://10.0.2.2:3000"}\"")
     }
