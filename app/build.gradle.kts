@@ -20,6 +20,12 @@ android {
         // The AI server. 10.0.2.2 is this computer, as seen from the emulator.
         buildConfigField("String", "SERVER", "\"${local.getProperty("dikhao.server") ?: "http://10.0.2.2:3000"}\"")
     }
+    // A physical phone reaches the Mac via adb reverse, without exposing a LAN port.
+    if (providers.gradleProperty("dikhao.usb").orNull == "true") {
+        buildTypes.getByName("debug") {
+            buildConfigField("String", "SERVER", "\"http://127.0.0.1:3000\"")
+        }
+    }
     buildFeatures { compose = true; buildConfig = true }
 }
 

@@ -45,7 +45,7 @@ Following the taught path, finding buttons, drawing the circle and speaking are 
 | A real phone | Works on a OnePlus Nord CE6 (Android 16) with OnePlus's own Clock: taught, practised with a wrong turn, finished |
 | Send a photo to one person | Works in our own sample chat app: a wrong chat and a second person were both blocked, and the send button stayed covered through a pause. Not yet tried in WhatsApp. |
 | Gmail, Instagram and similar apps | Everyday button names are now understood. The AI made correct lessons from made-up recordings of both. Instagram does not report every press, so earlier lessons lost steps. It is not yet tried again with the new recording below, and Gmail is not tried yet. |
-| Recording by the place of the touch (Android 13 and newer) | On the emulator, Contacts, Clock and our sample chat app were recorded without a missing step or a question. Known problems: a touch right after an app opens can be lost, and a scroll in Settings was once taken for a press. Practising a lesson recorded this way, and a real phone, are not tried yet. |
+| Touch recording (Android 13+) | Pixel 7 emulator, Android 15. After ✓ appeared, 5/5 Clock launches captured both early taps. Settings recorded just the intended button after a fling. A fresh six-minute AI lesson recovered from Stopwatch and a wrong digit, then finished with no hints on retry. Taps during launch can still be lost. |
 | Samsung, Xiaomi and other brands, a phone set to Hindi, WhatsApp | Not tested |
 | Wrong presses | Tried on the emulator in Contacts and Clock: wrong tab, wrong person, menu, wrong box, saving an empty form, wrong number, a list opened over the form, closing the form halfway, Home, and turning the phone |
 | Demo video | [1:49, silent](web/public/dikhao.mp4): a real recording of the app and the live AI on the emulator, partly sped up |
@@ -70,6 +70,14 @@ Needs Java 17+, Node 22+, the Android SDK (platform 36, build tools 36.0.0) and 
    ./gradlew testDebugUnitTest assembleDebug
    adb install -r app/build/outputs/apk/debug/app-debug.apk
    ```
+
+For one USB phone, keep the server running on your computer and use these commands from the project root. Repeat the reverse command after reconnecting. Enable Dikhao manually in Accessibility only if you agree to screen access. Stop if Android blocks it.
+
+```bash
+./gradlew -Pdikhao.usb=true :app:assembleDebug
+adb -d install -r app/build/outputs/apk/debug/app-debug.apk
+adb -d reverse tcp:3000 tcp:3000
+```
 
 `sample/` is a pretend chat app with made-up people, for testing and demos: `./gradlew :sample:installDebug`.
 
