@@ -8,6 +8,7 @@ body { margin:0 auto; max-width:1270px; padding:0 clamp(18px,5vw,70px) }
 button,a { color:inherit; touch-action:manipulation }
 button { font:inherit; font-weight:650; cursor:pointer; border:0; background:none; border-radius:14px; min-height:48px; padding:8px 16px }
 button:hover:not(:disabled) { filter:brightness(.94) }
+button:active:not(:disabled) { transform:translateY(1px) }
 :focus-visible { outline:3px solid #116ace; outline-offset:5px }
 button:disabled { cursor:default }
 header,footer,.brand,nav,.guide,#tabs { display:flex; align-items:center }
@@ -48,7 +49,7 @@ summary { cursor:pointer; color:var(--ink); font-weight:650; padding:4px 0 }
 #tabs { justify-content:space-around; gap:4px; background:#263e3e; border-radius:18px; padding:5px }
 #tabs button { font-size:.89rem; color:#eff8f5; padding:8px 9px; flex:1 }
 #tabs [aria-pressed=true] { color:var(--ink); background:#ceece3 }
-#face { display:grid; gap:12px; place-items:center; padding:16px 4px 6px; min-height:330px }
+#face { display:grid; min-width:0; gap:12px; place-items:center; padding:16px 4px 6px; min-height:330px }
 .display { font-size:clamp(2.8rem,5vw,3.8rem); font-weight:550; font-variant-numeric:tabular-nums; letter-spacing:-.045em; line-height:1.2 }
 .dial { width:222px; height:222px; background:repeating-conic-gradient(#cde8de 0 1deg, transparent 1deg 6deg); border-radius:50%; position:relative; display:grid; place-items:center; margin:18px 0 }
 .dial::before,.dial::after { content:""; position:absolute; width:7px; border-radius:10px; height:61px; bottom:50%; background:#f8f8f4; transform-origin:bottom; transform:rotate(-55deg) }
@@ -64,6 +65,8 @@ summary { cursor:pointer; color:var(--ink); font-weight:650; padding:4px 0 }
 [hidden] { display:none !important }
 @media (prefers-reduced-motion:no-preference) {
   .point { animation:land .22s ease-out }
+  body:not([data-mode="home"]) #title { animation:arrive .2s ease-out }
+  @keyframes arrive { from { transform:translateY(6px); opacity:.65 } }
   button { transition:filter .15s ease,background-color .15s ease }
   @keyframes land { from { outline-offset:7px } }
 }
@@ -85,5 +88,27 @@ summary { cursor:pointer; color:var(--ink); font-weight:650; padding:4px 0 }
   body[data-mode="play"] h1,body[data-mode="teach"] h1 { margin:6px 0; font-size:1.6rem }
   .pad button { padding:4px; min-height:48px }
   #face { min-height:230px; padding-top:10px; gap:9px }
-  .dial { transform:scale(.82); margin:0 }
+  .dial { width:min(222px,100%); height:auto; aspect-ratio:1; transform:scale(.82); margin:0 }
+  .dial i { width:88%; height:auto; aspect-ratio:1 }
+  body:is([data-mode="play"],[data-mode="teach"]) header { padding:10px 0 }
+  body:is([data-mode="play"],[data-mode="teach"]) main { padding:12px 0; gap:12px }
+  body:is([data-mode="play"],[data-mode="teach"]) #intro { margin-bottom:0 }
+  #actions:empty { display:none }
+  .display { font-size:clamp(2.15rem,12vw,2.8rem) }
+}
+@media (max-width:520px) {
+  body { padding:0 12px }
+  header { gap:6px }
+  .brand { font-size:1.06rem; gap:6px }
+  .brand span { display:none }
+  .brand .mark { width:30px; height:30px; border-width:5px }
+  nav button { padding:6px 9px; font-size:.84rem }
+  #playground { padding:10px }
+  .clock { padding:10px }
+  #tabs button { font-size:clamp(.72rem,3.9vw,.82rem) }
+}
+@media (max-width:340px) {
+  header { justify-content:center }
+  .pad { gap:10px }
+  #tabs { padding:4px; gap:2px }
 }

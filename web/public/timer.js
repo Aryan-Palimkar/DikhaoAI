@@ -41,9 +41,9 @@ export function press(state, label) {
   return next
 }
 
-export function lessonRequest(state, locale) {
+export function lessonRequest(state) {
   if (!state.running || state.events.length > 79) throw Error('incomplete')
-  return { v: 1, app: 'Practice Clock', locales: [...new Set(['en', 'hi', locale])], events: state.events }
+  return { v: 1, app: 'Practice Clock', locales: ['en', 'hi', 'mr'], events: state.events }
 }
 
 // Reject even a schema-valid answer if its proposed actions do not reproduce this exact timer.
@@ -73,6 +73,27 @@ export function nextKey(state, goal) {
   if (state.digits === goal) return 'Start'
   const rest = goal.slice(state.digits.length)
   return rest.startsWith('00') ? '00' : rest[0]
+}
+
+export function recordedExample({ taps, lesson }) {
+  const demo = taps.reduce(press, fresh())
+  const checked = verify(demo, lesson)
+  if (!checked) return null
+  return { demo, plan: { ...checked, recorded: true } }
+}
+
+// A device-local exercise for any duration. It contains no interpretation of the teacher's actions.
+export function localPlan(state) {
+  if (!state.running) return null
+  const time = display(state.digits)
+  return { digits: state.digits, local: true, goal: {
+    en: 'Start a ' + time + ' timer', hi: time + ' का टाइमर लगाएँ', mr: time + ' चा टाइमर लावा',
+  } }
+}
+
+export function remaining(digits, elapsedMs) {
+  const left = Math.max(0, seconds(digits) - Math.floor(Math.max(0, elapsedMs) / 1000))
+  return display(String(Math.floor(left / 60) * 100 + left % 60))
 }
 
 export function rescueRequest(state, lesson, locale) {
