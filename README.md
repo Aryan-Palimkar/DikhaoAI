@@ -39,13 +39,14 @@ Following the taught path, finding buttons, drawing the circle and speaking are 
 | Part | State |
 |---|---|
 | Record, AI lesson, review, guided practice, AI rescue | Works on an Android 15 emulator: saving a contact, setting a timer, setting an alarm, making text bigger, taking a photo and calling a number |
-| Try alone, and practice without the AI | Timer task finished on the emulator with the AI switched off |
+| Try alone, and practice without the AI | On the emulator: a contact saved alone with no hints, the timer and the photo to one person finished with AI help off |
 | Hindi and English app | Hindi tried on the emulator, English on the real phone |
 | Lesson sent to a phone in another language | Works on the emulator: contact and alarm taught in English, then done in the Hindi versions of the apps |
 | A real phone | Works on a OnePlus Nord CE6 (Android 16) with OnePlus's own Clock: taught, practised with a wrong turn, finished |
-| Send a photo to one person | Works in our own sample chat app: a wrong chat and a second person were both blocked. The cover during a pause is unit tested only. Not yet tried in WhatsApp. |
+| Send a photo to one person | Works in our own sample chat app: a wrong chat and a second person were both blocked, and the send button stayed covered through a pause. Not yet tried in WhatsApp. |
 | Samsung, Xiaomi and other brands, a phone set to Hindi, WhatsApp | Not tested |
-| Wrong presses | Tried on the emulator in Contacts and Clock: wrong tab, wrong person, menu, wrong box, saving an empty form, wrong number, Home, and turning the phone |
+| Wrong presses | Tried on the emulator in Contacts and Clock: wrong tab, wrong person, menu, wrong box, saving an empty form, wrong number, a list opened over the form, closing the form halfway, Home, and turning the phone |
+| Demo video | [1:49, silent](web/public/dikhao.mp4): a real recording of the app and the live AI on the emulator, partly sped up |
 | Browser demo (`web/`) | Runs locally in Hindi, English and Marathi. Not hosted yet. |
 
 The two-minute timer lesson in the app is a fixed sample that works offline, and it is labelled so. The browser demo also has a recorded example, labelled too. Lessons made by showing a task are from the live AI. The contacts used in testing are made up.

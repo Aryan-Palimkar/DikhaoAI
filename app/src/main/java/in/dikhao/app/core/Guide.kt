@@ -73,6 +73,8 @@ class Guide(
     private var detours = 0
     val wrongTurns get() = timer?.wrongTurns ?: detours
     var finished = false; private set
+    /** Every step is done and only the result is left to check. */
+    val isAtTheEnd get() = at >= path.size
     /** True while the phone's own quick answer is showing and the AI is still checking. */
     val isGuessing get() = asking != null && wayBack != null
 

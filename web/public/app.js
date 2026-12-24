@@ -224,12 +224,12 @@ function render() {
   text('scope', t('This browser exercise uses a practice clock. The Android app guides you over real apps.', 'यहाँ अभ्यास की घड़ी है। Android पर दिखाओ असली ऐप में रास्ता दिखाता है।', 'हा सरावासाठी बनवलेला टाइमर आहे. Android वर दिखाओ खऱ्या ॲपमध्ये मदत करते.'))
   $('watch').hidden = mode !== 'home'
   text('watch', t('Watch the Android demo', 'Android पर डेमो देखें', 'Android वर डेमो पाहा'))
-  text('film-title', t('Dikhao on Google Clock', 'Google Clock में दिखाओ', 'Google Clock मध्ये दिखाओ'))
+  text('film-title', t('Saving a phone number with Dikhao', 'दिखाओ के साथ फ़ोन नंबर सहेजना', 'दिखाओसोबत फोन नंबर जतन करणे'))
   text('close', t('Close', 'बंद करें', 'बंद करा'))
   text('film-info', t(
-    'Silent recording from a Pixel 7 emulator. Gemini leaves out a Stopwatch detour. The learner follows Hindi guidance, fixes a wrong digit and sets the four-minute timer again without hints.',
-    'Pixel 7 एम्युलेटर का बिना आवाज़ वाला वीडियो। Gemini ने Stopwatch का कदम हटा दिया। सीखने वाले ने हिन्दी में मदद लेकर गलत अंक सुधारा और फिर बिना मदद के चार मिनट का टाइमर लगाया।',
-    'Pixel 7 एम्युलेटरवरील मूक व्हिडिओ. Gemini ने Stopwatch ची कृती वगळली. शिकणाऱ्याने हिंदीतील मार्गदर्शनाने चुकीचा अंक दुरुस्त केला आणि पुन्हा मदतीशिवाय चार मिनिटांचा टाइमर लावला.'))
+    'Silent recording of the real app on an Android 15 emulator, partly sped up. Gemini leaves out a wrong tab. The learner is guided back from three wrong turns, then does it again without hints.',
+    'Android 15 एम्युलेटर पर असली ऐप का बिना आवाज़ वाला वीडियो, कहीं-कहीं तेज़ किया हुआ। Gemini ने गलत टैब हटा दिया। सीखने वाला तीन बार रास्ता भटककर लौटा, फिर बिना मदद के काम दोहराया।',
+    'Android 15 एम्युलेटरवरील खऱ्या ॲपचा मूक व्हिडिओ, काही ठिकाणी वेगवान. Gemini ने चुकीचा टॅब वगळला. शिकणारा तीनदा वाट चुकून परत आला आणि मग मदतीशिवाय काम पुन्हा केले.'))
   text('film-link', t('Open the video directly', 'वीडियो अलग से खोलें', 'व्हिडिओ स्वतंत्रपणे उघडा'))
   const teach = () => change('teach')
   const sampleRun = () => practise(sample)

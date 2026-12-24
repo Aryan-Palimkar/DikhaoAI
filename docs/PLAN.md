@@ -7,11 +7,10 @@
 ## Next
 
 1. Host the AI server in Mumbai (Vercel region `bom1`) to keep it close, and point the app at it.
-2. Try a real phone, and send a lesson to a different brand.
-3. Run "try alone" to the end, and try English.
-4. A demo that people can open from a link.
-5. Harder tasks: bigger text in Settings, a weekday alarm.
-6. Marathi, after a speaker checks it.
+2. Try the current version on a real phone, including WhatsApp, and send a lesson to a different brand.
+3. A limit on AI use for the public demo.
+4. A more natural voice.
+5. Marathi in the app, after a speaker checks it.
 
 ## How the code is split
 
@@ -28,7 +27,8 @@
 - Judge progress by the screen as well as the tap.
 - Find the button again on every screen. Never reuse an old position.
 - The AI alone cannot declare success, and a result left from last time does not count.
-- Never make her wait for the AI if the phone knows a way back. After 4 seconds, show the best one known.
+- Never make her wait for the AI if the phone knows a way back. After 4 seconds, show the best one known. The AI is for what the phone cannot know, such as what a pop-up says.
+- Never circle something that lies under an open list.
 - Drop an AI answer if the learner has already moved on.
 - Hide everything when the app changes or the session stops.
 - Always show captions, in case the voice is missing or muted.

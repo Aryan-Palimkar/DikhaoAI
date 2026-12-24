@@ -368,6 +368,7 @@ class GuideService : AccessibilityService() {
 
     private fun askAi(s: Learning, asked: Screen) {
         val text = if (s.guide.isMatching) t("इस फ़ोन पर सही बटन ढूँढ रही हूँ…", "Finding the right button on this phone…")
+        else if (s.guide.isAtTheEnd) t("देख रही हूँ कि काम पूरा हुआ…", "Checking that it is done…")
         else t("कोई बात नहीं, मैं देख रही हूँ…", "That's okay, let me look…")
         val request = s.guide.request(asked)
         val mine = generation

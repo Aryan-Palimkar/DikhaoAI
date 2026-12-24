@@ -203,12 +203,12 @@ export function cleanRescueRequest(body) {
   }
 }
 
-export const rescueSchema = (locale, otherPhone = false) => ({
+export const rescueSchema = (locale, otherPhone = false, choices = true) => ({
   type: 'object',
   properties: {
     compare: { type: 'string', description: 'In English: the value and state the goal needs, then the value and state on this screen, and whether they match exactly, including the unit' },
     what: { type: 'string', enum: ['on_track', 'wrong_place', 'wrong_value', 'popup', 'finished', 'not_sure'] },
-    do: { type: 'string', enum: ['tap', 'type', 'scroll', 'go_back', 'nothing'] },
+    do: { type: 'string', enum: choices ? ['tap', 'type', 'scroll', 'go_back', 'nothing'] : ['go_back', 'scroll', 'nothing'] },
     control: { type: 'integer', description: 'The n of the control to tap or type in, or 0' },
     resume: { type: 'integer', description: 'The step number to continue from once this is done' },
     ...(otherPhone && { does_step: { type: 'integer', description: 'The taught step that pressing this control completes on this phone, or 0 if it completes none' }, also: { type: 'array', description: 'Later taught steps whose button or field is already on this screen too', items: { type: 'object', properties: { does_step: { type: 'integer' }, control: { type: 'integer' } }, required: ['does_step', 'control'] } } }),
@@ -261,6 +261,8 @@ const KIND = {
 
 /** A right answer in unkind words is still right. Keep what to do and change the words, instead of making the learner wait for another. */
 export function tidyRescue(answer, request) {
+  // Going back presses nothing on the screen, whatever number came along.
+  if (answer?.do === 'go_back' || answer?.do === 'scroll') answer.control = 0
   const control = request.screen.controls[answer?.control - 1]
   if ((BLAME.test(answer?.say) || !inLanguage(answer?.say, request.locale)) && (answer.do === 'go_back' || (['tap', 'type'].includes(answer.do) && control && !control.label.startsWith('['))))
     answer.say = KIND[request.locale](answer.do === 'go_back' ? '' : control.label)

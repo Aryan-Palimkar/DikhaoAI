@@ -49,7 +49,11 @@ try {
   }
 
   const posts = []
-  page.on('request', req => { if (req.method() === 'POST') posts.push(new URL(req.url()).pathname) })
+  // Kaspersky adds its own script to every page on some laptops. Nothing else may be sent.
+  page.on('request', req => {
+    const url = new URL(req.url())
+    if (req.method() === 'POST' && !url.hostname.endsWith('.kaspersky-labs.com')) posts.push(url.pathname)
+  })
   if (!process.argv.includes('--published')) {
     await page.route('**/api/health', route => route.fulfill({ json: { ok: true, configured: false } }))
   }

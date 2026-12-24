@@ -41,7 +41,7 @@ If you cannot tell, what=not_sure, do=nothing. Never guess.
 
 "control" must be the n of a control in the list. "resume" is the taught step to continue from after they do what you say.
 
-Say one or two short sentences: first, kindly, where they are, then the one thing to do now. ${say.respect} Name the button exactly as shown, in single quotes. If it has "symbol", it shows only a picture and they cannot see its name: do not quote it, say what it does, such as "${say.close}". Name the page they are on, such as "${say.page}". Never say they are in the wrong place, never use words like wrong or mistake, and never mention numbers, steps or controls lists.`
+Say one or two short sentences, at most 20 words in all, because they are read aloud: first, kindly, where they are, then the one thing to do now. ${say.respect} Name the button exactly as shown, in single quotes. If it has "symbol", it shows only a picture and they cannot see its name: do not quote it, say what it does, such as "${say.close}". Name the page they are on, such as "${say.page}". Never say they are in the wrong place, never use words like wrong or mistake, and never mention numbers, steps or controls lists.`
 
 const OTHER_PHONE = `
 
@@ -54,6 +54,10 @@ Work by meaning, not by name:
 - A number or time must be exactly the same. Never let a different value or a merely similar button stand for a step.
 - If nothing here does that job, what=not_sure. It is much better to say so than to point at the wrong button.
 Do not mention the other phone.`
+
+const NO_CHOICE = `
+
+No button on this screen is a safe way back, so "control" is 0. If a question or pop-up covers the task, use what=popup and do=go_back: say in simple words what it is telling them, then ask them to go back once and carry on. Do not name any button.`
 
 const API = 'https://generativelanguage.googleapis.com/v1beta/interactions'
 export class AiUnavailable extends Error {}
@@ -138,5 +142,6 @@ export function rescue(body, options = {}) {
   seen.screen = { ...data.screen, controls: data.screen.controls.filter((c) => !c.avoid) }
   const others = data.screen.controls.filter((c) => c.avoid).map((c) => c.label).slice(0, 25)
   if (others.length) seen.screen.other_buttons = others
-  return checked({ data: seen, tidy: (a) => tidyRescue(a, data), system: `${rescuePrompt(EXAMPLES[data.locale])}${data.other_phone ? OTHER_PHONE : ''}\n\nWrite "say" in ${LOCALES[data.locale]}, whatever language the buttons are in.`, schema: rescueSchema(data.locale, data.other_phone), check: (a) => rescueProblems(a, data), thinking: 'low', models: MODELS.slice(0, 3), patienceMs: 1200, timeoutMs: 10000, ...options })
+  const choices = seen.screen.controls.length > 0
+  return checked({ data: seen, tidy: (a) => tidyRescue(a, data), system: `${rescuePrompt(EXAMPLES[data.locale])}${data.other_phone ? OTHER_PHONE : ''}${choices ? '' : NO_CHOICE}\n\nWrite "say" in ${LOCALES[data.locale]}, whatever language the buttons are in.`, schema: rescueSchema(data.locale, data.other_phone, choices), check: (a) => rescueProblems(a, data), thinking: 'low', models: MODELS.slice(0, 3), patienceMs: 1200, timeoutMs: 10000, ...options })
 }
