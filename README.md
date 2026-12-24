@@ -36,7 +36,7 @@ Following the taught path, finding buttons, drawing the circle and speaking are 
 
 | Part | State |
 |---|---|
-| Record, AI lesson, review, guided practice, AI rescue | Works on an Android 15 emulator: saving a contact, setting a timer, setting an alarm, making text bigger, taking a photo (recording only) and calling a number |
+| Record, AI lesson, review, guided practice, AI rescue | Works on an Android 15 emulator: saving a contact, setting a timer, setting an alarm, making text bigger, taking a photo and calling a number |
 | Try alone, and practice without the AI | Timer task finished on the emulator with the AI switched off |
 | Hindi and English app | Hindi tried on the emulator, English on the real phone |
 | Lesson sent to a phone in another language | Works on the emulator: contact and alarm taught in English, then done in the Hindi versions of the apps |
