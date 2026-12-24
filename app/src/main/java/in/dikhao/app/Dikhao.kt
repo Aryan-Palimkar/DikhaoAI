@@ -10,6 +10,8 @@ import `in`.dikhao.app.core.ClockTimer
 import `in`.dikhao.app.core.Lesson
 import `in`.dikhao.app.core.Recorder
 import `in`.dikhao.app.core.inLanguage
+import `in`.dikhao.app.core.objects
+import `in`.dikhao.app.core.strings
 import `in`.dikhao.app.core.words
 import `in`.dikhao.app.phone.Ai
 import `in`.dikhao.app.phone.GuideService
@@ -18,20 +20,23 @@ import org.json.JSONObject
 import java.io.File
 import java.util.UUID
 
+/** One thing the teacher did, and what the AI made of it. [step] is null when it was left out. */
+data class Noticed(val label: String, val step: Int?, val why: Map<String, String>)
+
 sealed interface Page {
     data object Language : Page
     data object Home : Page
     data class Access(val then: Page) : Page
     data object ChooseApp : Page
-    data class Consent(val app: String, val preview: String) : Page
+    data class Consent(val app: String, val preview: String, val presses: Int) : Page
     data object Thinking : Page
     data object Opening : Page
     /** [sent] is what the AI received, or null when the lesson came from another phone. */
-    data class Review(val lesson: Lesson, val sent: String?, val sources: List<String> = emptyList()) : Page
+    data class Review(val lesson: Lesson, val sent: String?, val sources: List<String> = emptyList(), val noticed: List<Noticed> = emptyList()) : Page
     data class Message(val title: String, val text: String) : Page
     data class Problem(val text: String, val app: String?) : Page
     data class Ready(val lesson: Lesson) : Page
-    /** Asked once, before the first practice, if nobody has chosen yet. */
+    /** Asked once for each lesson, before its first practice. */
     data class AskHelp(val lesson: Lesson, val alone: Boolean) : Page
     data class Result(val lesson: Lesson, val alone: Boolean, val hints: Int, val wrongTurns: Int) : Page
 }
@@ -46,15 +51,11 @@ object Dikhao {
     private lateinit var context: Context
     private data class Recording(val recorder: Recorder, val app: String, val request: JSONObject)
     private var recording: Recording? = null
-    /** AI help when the learner is stuck. Null until someone has chosen, and then remembered. */
-    private var help by mutableStateOf<Boolean?>(null)
-    val onlineHelp get() = help == true
-    val helpChosen get() = help != null
-
-    fun chooseHelp(on: Boolean) {
-        help = on
-        context.getSharedPreferences("dikhao", 0).edit().putBoolean("aiHelp", on).apply()
-    }
+    /**
+     * Agreeing to send a demonstration is not agreeing to this. A teacher checks made-up details first, but help sends words
+     * from the learner's own live screen. So it is asked separately, for each lesson, and stays off until someone says yes.
+     */
+    fun allowHelp(lesson: Lesson, on: Boolean): Lesson = lesson.copy(aiHelp = on).also(::save)
 
     var speakAloud by mutableStateOf(true); private set
 
@@ -75,7 +76,6 @@ object Dikhao {
         if (::context.isInitialized) return
         context = c.applicationContext
         folder = File(context.filesDir, "lessons").apply { mkdirs() }
-        context.getSharedPreferences("dikhao", 0).let { if (it.contains("aiHelp")) help = it.getBoolean("aiHelp", false) }
         speakAloud = context.getSharedPreferences("dikhao", 0).getBoolean("speak", true)
         slowSpeech = context.getSharedPreferences("dikhao", 0).getBoolean("slowSpeech", false)
         val saved = context.getSharedPreferences("dikhao", 0).getString("language", null)
@@ -101,7 +101,7 @@ object Dikhao {
     fun practise(lesson: Lesson, alone: Boolean) {
         val service = GuideService.running ?: return run { page = Page.Access(Page.Ready(lesson)) }
         if (context.packageManager.getLaunchIntentForPackage(lesson.app) == null) return missingApp()
-        if (!helpChosen && lesson.id != ClockTimer.SAMPLE) return run { page = Page.AskHelp(lesson, alone) }
+        if (lesson.aiHelp == null && lesson.id != ClockTimer.SAMPLE) return run { page = Page.AskHelp(lesson, alone) }
         service.practise(lesson, alone)
     }
 
@@ -113,14 +113,12 @@ object Dikhao {
     fun understand(recorder: Recorder, app: String) {
         val request = recorder.request(listOf("hi", "en"))
         recording = Recording(recorder, app, request)
-        page = Page.Consent(app, readable(request))
+        page = Page.Consent(app, readable(request), request.getJSONArray("events").objects().count { it.getString("kind") in setOf("tap", "type") })
     }
 
     fun askAgain() {
         if (page !is Page.Consent && page !is Page.Problem) return
         val (recorder, app, request) = recording ?: return cancel()
-        // The page she just agreed to says that help during practice works the same way. An earlier "no" still counts.
-        if (!helpChosen) chooseHelp(true)
         page = Page.Thinking
         val mine = ++asked
         Ai.lesson(request) { answer ->
@@ -132,7 +130,7 @@ object Dikhao {
                     List(answer!!.getJSONArray("steps").length()) { i ->
                         val ids = answer.getJSONArray("steps").getJSONObject(i).getJSONArray("events")
                         t("दिखाए गए कदम", "From your demonstration") + " • " + (0 until ids.length()).joinToString(", ") { ids.getString(it) }
-                    })
+                    }, noticed(request, answer, draft.lesson))
                 is Recorder.Draft.Question -> Page.Problem(draft.ask.inLanguage(language), app)
                 null -> Page.Problem(t("अभी AI से बात नहीं हो पाई। इंटरनेट देखकर फिर से कोशिश कीजिए।", "The AI could not be reached. Check the internet and try again."), null)
             }
@@ -206,9 +204,32 @@ object Dikhao {
     fun delete(lesson: Lesson) { File(folder, "${lesson.id}.json").delete(); File(folder, "${lesson.id}.ways").delete(); lessons.removeAll { it.id == lesson.id }; page = Page.Home }
 
     fun finished(lesson: Lesson, alone: Boolean, hints: Int, wrongTurns: Int) {
-        val now = if (alone && hints == 0) lesson.copy(timesAlone = lesson.timesAlone + 1) else lesson
+        val now = when {
+            !alone -> lesson.copy(guidedTurns = wrongTurns)
+            hints == 0 -> lesson.copy(timesAlone = lesson.timesAlone + 1)
+            else -> lesson
+        }
         save(now)
         page = Page.Result(now, alone, hints, wrongTurns)
+    }
+
+    private fun noticed(request: JSONObject, answer: JSONObject, lesson: Lesson): List<Noticed> {
+        fun ids(o: JSONObject) = o.getJSONArray("events").strings()
+        val steps = answer.getJSONArray("steps").objects().map(::ids)
+        val pressed = answer.optJSONArray("pressed")?.objects().orEmpty().associate { it.getString("id") to it.getString("label") }
+        return request.getJSONArray("events").objects().filter { it.getString("kind") != "screen" }.mapNotNull { e ->
+            val id = e.getString("id")
+            val step = steps.indexOfFirst { id in it }.takeIf { it >= 0 }
+            val left = answer.getJSONArray("ignored").objects().firstOrNull { id in ids(it) }
+            val label = when {
+                e.optString("choice") == "person" -> lesson.person
+                e.getString("kind") == "missed" -> pressed[id]
+                else -> e.getString("label")
+            }?.ifBlank { null }
+            // A screen that changed by itself was nobody's doing.
+            if (step == null && left == null || label == null) null
+            else Noticed(if (label.startsWith("[")) t("निजी नाम छिपाया", "private, hidden") else label, step, left?.let { words(it.getJSONObject("reason")) }.orEmpty())
+        }.fold(emptyList()) { all, n -> if (all.lastOrNull()?.let { it.label == n.label && it.step == n.step } == true) all else all + n }
     }
 
     private fun readable(request: JSONObject): String {

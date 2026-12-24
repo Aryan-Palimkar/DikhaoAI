@@ -37,6 +37,15 @@ class PracticeHintsTest {
         assertEquals(2, help.count)
     }
 
+    @Test fun aWrongPageGetsHelpSoonerThanAHardStep() {
+        assertFalse(help.show(wrong, 1000, lost = true))
+        assertFalse(help.show(wrong, 4900, lost = true))
+        assertTrue(help.show(wrong, 5000, lost = true))
+        assertFalse(help.show(two, 6000))
+        assertFalse(help.show(two, 20_900))
+        assertTrue(help.show(two, 21_000))
+    }
+
     @Test fun scrollingAndSpokenAdviceAlsoWaitExceptForSafety() {
         assertFalse(help.show(Cue.Scroll, 0))
         assertFalse(help.show(Cue.Say("Go back"), 5000))

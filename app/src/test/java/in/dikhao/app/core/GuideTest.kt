@@ -56,11 +56,9 @@ class GuideTest {
         assertEquals(0, g.wrongTurns)
     }
 
-    @Test fun aWrongTurnGoesToTheAiAndBack() {
+    @Test fun aWrongTabIsFixedAtOnceWithoutTheAi() {
         point(people())
         g.onTap(t("Organize", Role.TAB), now)
-        assertEquals(Cue.AskAi, look(organize()))
-        ai(organize(), "wrong_place", "tap", 2, 1)
         val back = point(organize())
         assertEquals("Contacts", back.control.label); assertNull(back.step)
         g.onTap(t("Contacts", Role.TAB), now)
@@ -68,38 +66,19 @@ class GuideTest {
         assertEquals(1, g.wrongTurns)
     }
 
-    @Test fun circlesTheOldTabAtOnceWhileTheAiChecks() {
-        point(people()); g.onTap(t("Organize", Role.TAB), now)
-        val asked = organize()
-        assertEquals(Cue.AskAi, look(asked)); g.request(asked)
-        val quick = point(asked)
-        assertEquals("Contacts", quick.control.label)
-        g.onAnswer(answer("wrong_place", "tap", 2, 1), asked, asked)
-        assertEquals("the words do not change when the AI agrees", quick.say, point(asked).say)
-        g.onTap(t("Contacts", Role.TAB), now)
-        assertEquals("create", point(people()).say)
-    }
-
     @Test fun aScreenDrawnBeforeItsTapDoesNotConfuseTheGuess() {
         point(people()); point(people())
         look(Screen("c", "", listOf(b("Create contact"), b("Contacts", Role.TAB), b("Organize", Role.TAB, on = true))), 100)
         g.onTap(t("Organize", Role.TAB), now)
-        val asked = organize(); look(asked); g.request(asked)
+        val asked = organize()
         assertEquals("Contacts", point(asked).control.label)
-    }
-
-    @Test fun theAiCanOverruleTheQuickGuess() {
-        point(people()); g.onTap(t("Organize", Role.TAB), now)
-        val asked = organize(); look(asked); g.request(asked); point(asked)
-        g.onAnswer(answer("wrong_place", "tap", 1, 1), asked, asked)
-        assertEquals("Trash", point(asked).control.label)
     }
 
     @Test fun carriesOnAtOnceWhenSheReturnsByHerself() {
         val top = Screen("c", "Contacts", listOf(b("Create contact"), b("Settings")))
         val settings = Screen("c", "Settings", listOf(b("Theme"), b("Sound")))
-        point(top); g.onTap(t("Settings"), now)
-        assertEquals(Cue.AskAi, look(settings)); g.request(settings)
+        // Nothing was reported as pressed, so the phone cannot be sure how she got here.
+        point(top); look(settings); assertEquals(Cue.AskAi, look(settings, 700)); g.request(settings)
         assertEquals(Cue.Wait, look(settings))
         assertEquals("create", point(top).say)
         g.onAnswer(answer("wrong_place", "go_back", 0, 1), settings, top)
@@ -110,12 +89,12 @@ class GuideTest {
         val ways = mutableMapOf<String, String>()
         val settings = Screen("c", "Settings", listOf(b("Theme"), b("Done")))
         val top = Screen("c", "Contacts", listOf(b("Create contact"), b("Settings")))
-        fun lost() = Guide(contact, "hi", ways).apply { look(top, 1000); onTap(t("Settings"), 1000) }
+        fun lost() = Guide(contact, "hi", ways).apply { look(top, 1000); look(settings, 1500) }
         val first = lost()
-        assertEquals(Cue.AskAi, first.look(settings, 1500))
+        assertEquals(Cue.AskAi, first.look(settings, 2200))
         first.request(settings); first.onAnswer(answer("wrong_place", "tap", 2, 1), settings, settings)
-        first.look(settings, 1600); first.onTap(t("Done"), 1700)
-        assertEquals("Done", (lost().look(settings, 1500) as Cue.Point).control.label)
+        first.look(settings, 2300); first.onTap(t("Done"), 2400)
+        assertEquals("Done", (lost().look(settings, 2200) as Cue.Point).control.label)
     }
 
     private val timer = Lesson("2", "k", "Clock", say(""), say(""), listOf(Step(say("5 min"), say(""), listOf(Action(false, t("5", Role.KEY)), Action(false, t("00", Role.KEY))))), emptyList(), setOf("Pause"))
@@ -159,9 +138,8 @@ class GuideTest {
         val lesson = contact.copy(steps = contact.steps.drop(1), finish = setOf("x"))
         val k = Guide(lesson, "hi")
         k.look(form(), 1000); k.onType(t("First name", Role.FIELD), 1000); k.look(form(name = true), 3000)
-        k.onTap(t("Help"), 3100)
         val other = Screen("c", "", listOf(b("First name", Role.FIELD), b("Topics")))
-        assertEquals(Cue.AskAi, k.look(other, 3600)); k.request(other)
+        k.look(other, 3000); assertEquals(Cue.AskAi, k.look(other, 3700)); k.request(other)
         assertEquals(Cue.Wait, k.look(other, 5000))
         assertEquals("First name", (k.look(other, 7700) as Cue.Point).control.label)
     }
@@ -280,6 +258,52 @@ class GuideTest {
         ai(settings, "on_track", "scroll", 0, 1)
         assertEquals(Cue.Say("way back", scroll = true), look(settings))
         assertEquals("create", point(people()).say)
+    }
+
+    @Test fun aWrongPageIsFixedAtOnceWithoutTheAi() {
+        val person = Screen("c", "", listOf(b("Navigate up"), b("Edit contact"), b("Call")))
+        point(people()); g.onTap(t("Sunita", Role.ITEM), now)
+        val cue = look(person) as Cue.Say
+        assertTrue(cue.goBack); assertTrue("पीछे" in cue.say)
+        assertEquals("create", point(people()).say)
+    }
+
+    @Test fun aWrongPageIsFixedEvenIfThePressWasNotReported() {
+        val person = Screen("c", "", listOf("Navigate up", "Edit contact", "Call", "Text", "Block numbers").map { b(it) })
+        point(people()); look(person)
+        val cue = look(person, 700) as Cue.Say
+        assertTrue(cue.goBack); assertEquals("create", point(people()).say); assertEquals(1, g.wrongTurns)
+    }
+
+    @Test fun asksTheAiWhenGoingBackDidNotHelp() {
+        val saved = Screen("c", "", listOf(b("Navigate up"), b("Edit contact"), b("Call")))
+        val other = Screen("c", "", listOf(b("Something"), b("Else"), b("More")))
+        point(people()); g.onTap(t("Sunita", Role.ITEM), now); assertTrue(look(saved) is Cue.Say)
+        look(other); assertEquals(Cue.AskAi, look(other, 1300))
+    }
+
+    @Test fun pressingSaveRightAfterTypingIsNotAWrongTurn() {
+        val saved = Screen("c", "", listOf("Navigate up", "Edit contact", "Call", "Text", "Block numbers").map { b(it) })
+        point(people()); g.onTap(t("Create contact"), now); point(form())
+        g.onType(t("First name", Role.FIELD), now); now += 3000; point(form(name = true))
+        g.onType(t("Phone", Role.FIELD), now); g.onTap(t("Save"), now + 300)
+        val cue = look(saved)
+        assertFalse(cue.toString(), cue is Cue.Say)
+        assertEquals(0, g.wrongTurns)
+    }
+
+    @Test fun saysWhereSheIsBeforeWhatToDo() {
+        point(people()); g.onTap(t("Organize", Role.TAB), now)
+        assertEquals("यह 'Organize' है। कोई बात नहीं। 'Contacts' दबाइए।", point(organize()).say)
+    }
+
+    @Test fun neverSaysGoBackWithoutKnowingWhereSheCameFrom() {
+        val odd = Screen("c", "", listOf(b("Something"), b("Else")))
+        fun advice(k: Guide, s: Screen): Cue.Say { now += 500; k.look(s, now); now += 700; k.look(s, now); k.request(s); k.onAnswer(null, s, s, helpOff = true); now += 100; return k.look(s, now) as Cue.Say }
+        val fresh = advice(Guide(contact, "en"), odd)
+        assertFalse(fresh.goBack); assertTrue("cannot see the right button" in fresh.say)
+        val k = Guide(contact, "en"); now += 500; k.look(people(), now); now += 500; k.look(people(), now)
+        assertTrue("she was on the right page a moment ago", advice(k, odd).goBack)
     }
 
     @Test fun skipsATabThatIsAlreadyOpen() {

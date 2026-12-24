@@ -14,7 +14,7 @@ import `in`.dikhao.app.core.Vocabulary
 import `in`.dikhao.app.core.Word
 
 /** Turns Android's view of an app into a simple [Screen], removing private text on the way. */
-class ScreenReader(private val screenHeight: Int) {
+class ScreenReader(private val screenHeight: () -> Int) {
     /** What was typed during this session. Kept in memory only, to hide it wherever it shows up again. */
     private val typed = LinkedHashSet<String>()
     /** The fixed words of the app being watched. Until they are loaded, everything in a personal app is hidden. */
@@ -30,12 +30,12 @@ class ScreenReader(private val screenHeight: Int) {
         val nodes = Walk()
         nodes.visit(root, null)
         above.forEach { nodes.visit(it, null) }
-        val title = nodes.texts.filter { it.second.bottom < screenHeight * 0.25 }.minByOrNull { it.second.top }?.first ?: ""
+        val title = nodes.texts.filter { it.second.bottom < screenHeight() * 0.25 }.minByOrNull { it.second.top }?.first ?: ""
         return Screen(
             app, clean(title), nodes.controls.map { c -> c.copy(label = c.label.replace(SPACES, " ").trim().take(60), forAi = clean(c.label).let { if (c.role == Role.KEY) it else safe(it, app) }) },
             nodes.texts.map { clean(it.first) }.filter { it.isNotEmpty() && it != title }.distinct(), nodes.scrolls,
             safe(clean(title), app), nodes.texts.map { safe(clean(it.first), app) }.filter { it.isNotEmpty() && it != Vocabulary.HIDDEN }.distinct(),
-            nodes.words, screenHeight, nodes.timerEntry, nodes.timerReadings,
+            nodes.words, screenHeight(), nodes.timerEntry, nodes.timerReadings,
         )
     }
 
@@ -96,7 +96,7 @@ class ScreenReader(private val screenHeight: Int) {
                 "timer_text" -> ClockTimer.remaining(node.text?.toString().orEmpty())?.let(timerReadings::add)
             }
             val list = node.collectionInfo != null || LISTS.any { it in (node.className ?: "") }
-            if (node.isScrollable && r.height() > screenHeight / 3) scrolls = true
+            if (node.isScrollable && r.height() > screenHeight() / 3) scrolls = true
 
             val field = isField(node)
             if (!inList && !list && !field) node.text?.toString()?.trim()?.takeIf { it.isNotEmpty() && it.length <= 80 }?.let { words += Word(it, r.top, r.bottom) }

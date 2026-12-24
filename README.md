@@ -11,7 +11,7 @@ Show me once. Let me try. Help me when I get stuck.
 2. **AI learns it.** The AI works out the goal and the steps that mattered, and leaves the slips out.
 3. **Check.** The family member sees each step and why it is there, then approves it.
 4. **Practise.** Dikhao circles the next button on the live screen and speaks in Hindi or English.
-5. **Get rescued.** If the learner opens the wrong thing or a pop-up appears, the AI reads the screen they are on and shows the way back. Nobody has to teach the mistakes.
+5. **Get rescued.** If the learner opens the wrong thing, Dikhao says where they are and shows the way back. When the phone does not know the way, the AI works it out from the buttons on the screen. Nobody has to teach the mistakes.
 6. **Try alone.** The next attempt has no hints unless they ask or get stuck.
 
 **Teach on one phone, learn on another.** A lesson can be sent as a file. On a phone with other button names or another language, the AI matches each step to that phone's own buttons once, and the phone remembers them.
@@ -20,17 +20,19 @@ Show me once. Let me try. Help me when I get stuck.
 
 The learner makes every tap. Dikhao never taps for them.
 
+**No video is made.** Dikhao notes which buttons were pressed and in what order, as short text. The AI turns that into steps, and the phone finds the same buttons on the live screen.
+
 ## Where the AI is
 
 | Job | What the AI gets | What it returns | What stops a wrong answer |
 |---|---|---|---|
 | Lesson | Buttons pressed and screens seen, in order | Goal, steps, reasons, what to leave out, and which button was pressed when Android did not report it | Every step must match something that really happened. If the task looks unfinished, it asks. |
-| Rescue | The lesson and the buttons now on the screen | What happened, what to press, what to say | The button must be on the screen and match the words. It never points to Delete, Pay or Send unless that was taught. |
+| Rescue | The lesson and the buttons now on the screen | What happened, what to press, what to say | The button must be on the screen and match the words. It may only point to a taught button, a tab, or a way back such as Cancel. On another phone, where names differ, it still never points to an untaught Delete, Pay or Send. |
 | Match | A lesson from another phone, and the buttons on this one | Which button does each step here | A number must stay the same number, and typing must stay typing. If nothing fits, it says so. |
 
 Following the taught path, finding buttons, drawing the circle and speaking are ordinary phone code. They work offline, with a simpler way back when the AI cannot be reached.
 
-**Staying quick.** For a wrong tab or a wrong number, the phone circles the likely way back in about half a second while the AI checks it. A way back that worked is remembered, so the same slip needs no AI next time.
+**Staying quick.** The phone fixes a wrong tab, a wrong page or a wrong number by itself, without waiting for the AI. A way back that the AI found is remembered, so the same slip needs no AI next time.
 
 ## Status
 
@@ -43,9 +45,10 @@ Following the taught path, finding buttons, drawing the circle and speaking are 
 | A real phone | Works on a OnePlus Nord CE6 (Android 16) with OnePlus's own Clock: taught, practised with a wrong turn, finished |
 | Send a photo to one person | Works in our own sample chat app: a wrong chat and a second person were both blocked. The cover during a pause is unit tested only. Not yet tried in WhatsApp. |
 | Samsung, Xiaomi and other brands, a phone set to Hindi, WhatsApp | Not tested |
-| Hosted AI server and public demo | Not built |
+| Wrong presses | Tried on the emulator in Contacts and Clock: wrong tab, wrong person, menu, wrong box, saving an empty form, wrong number, Home, and turning the phone |
+| Browser demo (`web/`) | Runs locally in Hindi, English and Marathi. Not hosted yet. |
 
-Nothing is mocked. The contacts used in testing are made up.
+The two-minute timer lesson in the app is a fixed sample that works offline, and it is labelled so. The browser demo also has a recorded example, labelled too. Lessons made by showing a task are from the live AI. The contacts used in testing are made up.
 
 ## Run
 
@@ -72,7 +75,7 @@ Needs Java 17+, Node 22+, the Android SDK (platform 36, build tools 36.0.0) and 
 ## Privacy
 
 - Dikhao looks only while someone is teaching or learning, and only at that app. Banking and payment apps are left out.
-- Nothing goes to the AI until someone agrees. Agreeing to make a lesson also allows help when the learner is stuck, and this can be turned off on the lesson page.
+- Nothing goes to the AI until someone agrees. Making a lesson and getting AI help while practising are asked separately, because practice reads the learner's own screen. AI help is off until someone says yes for that lesson, and can be turned off again.
 - The AI gets button names and short text from the screen. It never gets screenshots or what was typed.
 - In personal apps such as Contacts and Phone, only the app's own fixed words are sent, such as "Save". Names, messages and dialled numbers stay on the phone.
 - In Clock and Settings, short on-screen text is sent, without long numbers or email addresses. Practise with made-up details.

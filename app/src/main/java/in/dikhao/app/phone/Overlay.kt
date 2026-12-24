@@ -34,13 +34,15 @@ class Overlay(private val service: AccessibilityService) {
     private val windows = service.getSystemService(WindowManager::class.java)
     private val dp = service.resources.displayMetrics.density
     private var picture: Picture? = null
+    /** Everything that can be pressed now, so that the caption covers as little of it as possible. */
+    var around: List<Control> = emptyList()
     private var bar: LinearLayout? = null
     private var barNames: List<String> = emptyList()
     private lateinit var barPlace: LayoutParams
 
-    fun show(caption: String, target: Control? = null, thinking: Boolean = false, backHint: Boolean = false, scrollHint: Boolean = false) {
+    fun show(caption: String, target: Control? = null, thinking: Boolean = false, backHint: Boolean = false, scrollHint: Boolean = false, progress: Pair<Int, Int>? = null) {
         val v = picture ?: Picture().also { windows.addView(it, window(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT, LayoutParams.FLAG_NOT_TOUCHABLE)); picture = it }
-        v.set(caption, target, thinking, backHint, scrollHint)
+        v.set(caption, target, thinking, backHint, scrollHint, progress)
         if (target != null) avoid(target)
     }
 
@@ -98,6 +100,15 @@ class Overlay(private val service: AccessibilityService) {
         bar = box
     }
 
+    /** The phone was turned. Keep our buttons on the screen. */
+    fun turned() {
+        val b = bar ?: return
+        val m = service.resources.displayMetrics
+        barPlace.x = (6 * dp).toInt()
+        barPlace.y = barPlace.y.coerceIn(0, maxOf(0, m.heightPixels - b.height - (16 * dp).toInt()))
+        windows.updateViewLayout(b, barPlace)
+    }
+
     /** Our buttons must never sit on top of the one she needs. */
     private fun avoid(c: Control) {
         val b = bar ?: return
@@ -142,10 +153,12 @@ class Overlay(private val service: AccessibilityService) {
         private var caption = ""; var target: Control? = null; private set
         private var thinking = false; private var back = false; private var scroll = false
         private var since = 0L
+        private var progress: Pair<Int, Int>? = null
 
-        fun set(caption: String, target: Control?, thinking: Boolean, back: Boolean, scroll: Boolean) {
+        fun set(caption: String, target: Control?, thinking: Boolean, back: Boolean, scroll: Boolean, progress: Pair<Int, Int>?) {
             if (target?.let { it.left to it.top } != this.target?.let { it.left to it.top }) since = SystemClock.uptimeMillis()
             this.caption = caption; this.target = target; this.thinking = thinking; this.back = back; this.scroll = scroll
+            this.progress = progress?.takeIf { it.second in 2..9 }
             contentDescription = caption
             invalidate()
         }
@@ -178,17 +191,23 @@ class Overlay(private val service: AccessibilityService) {
             val text = StaticLayout.Builder.obtain(caption, 0, caption.length, words, (to - from - 2 * pad).toInt().coerceAtLeast(1))
                 .setAlignment(Layout.Alignment.ALIGN_CENTER).setLineSpacing(0f, 1.15f).build()
             val extra = if (thinking || back || scroll) 34 * dp else 0f
-            val tall = text.height + extra
-            // Sit close to the button when there is room, otherwise in the emptier half.
-            val top = when {
-                t == null -> height * 0.24f
-                t.top - origin[1] > height * 0.45f -> maxOf(height * 0.14f, minOf(t.top - origin[1] - tall - 70 * dp, height * 0.42f))
-                else -> minOf(t.bottom - origin[1] + 60 * dp, height * 0.62f)
-            }
+            val dots = if (progress != null) 20 * dp else 0f
+            val tall = text.height + extra + dots
+            val top = if (t == null) height * 0.24f else CaptionPlace.top(t, around, from, to, tall + 2 * pad, height, origin[1], dp) + pad
             fill.color = if (thinking) AMBER else INK
             canvas.drawRoundRect(RectF(from, top - pad, to, top + tall + pad), 22 * dp, 22 * dp, fill)
-            canvas.save(); canvas.translate(from + pad, top); text.draw(canvas); canvas.restore()
-            val cy = top + text.height + 20 * dp
+            // A light edge, or it disappears on a dark app.
+            line.color = Color.argb(150, 255, 255, 255); line.strokeWidth = 1.5f * dp
+            canvas.drawRoundRect(RectF(from, top - pad, to, top + tall + pad), 22 * dp, 22 * dp, line)
+            progress?.let { (at, all) ->
+                for (i in 0 until all) {
+                    val x = (from + to) / 2 + (i - (all - 1) / 2f) * 16 * dp
+                    fill.color = if (i <= at) MARIGOLD else Color.argb(110, 255, 255, 255)
+                    canvas.drawCircle(x, top + 2 * dp, (if (i == at) 5.5f else 3.5f) * dp, fill)
+                }
+            }
+            canvas.save(); canvas.translate(from + pad, top + dots); text.draw(canvas); canvas.restore()
+            val cy = top + dots + text.height + 20 * dp
             fill.color = Color.WHITE
             if (thinking) {
                 for (i in 0..2) canvas.drawCircle((from + to) / 2 + (i - 1) * 20 * dp, cy, (4 + 2 * sin(now / 180.0 + i)).toFloat() * dp, fill)

@@ -52,6 +52,9 @@ class Guide(
     private var home: Screen? = null
     private var homeStep = -1
     private var leftHome = false
+    private var triedBack = false
+    /** The last press was on a button of this lesson, so what it opened may well be the result. */
+    private var taught = false
     private var steadyShape = ""
     private var steadySince = 0L
     private var lookedAt = 0L
@@ -111,6 +114,9 @@ class Guide(
             wayBack = null
         }
         asking = null
+        taught = path.any { it.action.target.sameAs(target) }
+        // She typed and pressed the next taught button at once, before the typing was counted.
+        while (path.getOrNull(at)?.action?.let { it.types && !it.target.sameAs(target) } == true && at in done && path.drop(at + 1).firstOrNull { !it.action.types }?.action?.target?.sameAs(target) == true) forward()
         val here = path.getOrNull(at) ?: return
         if (here.action.any && (target.role == Role.ITEM || Vocabulary.HIDDEN in target.forAi)) { done += at; astray = false; forward(); return }
         if (here.action.target.sameAs(target)) {
@@ -241,9 +247,11 @@ class Guide(
         val step = path.getOrNull(at)?.action
         val tab = step?.tab
         if (tab != null && lastRole != Role.KEY && step.target.find(screen) == null && tab.find(screen)?.on == false) {
-            wayBack = WayBack(tab, quickly(tab.label), false, null, screen.shape)
-            return Cue.Point(tab.find(screen)!!, quickly(tab.label), null)
+            wayBack = WayBack(tab, quickly(tab.label, screen), false, null, screen.shape)
+            return Cue.Point(tab.find(screen)!!, quickly(tab.label, screen), null)
         }
+        // She pressed something that opened another page. The way back to a page she has just been on is known, so nobody has to be asked.
+        if (astray && lastRole != Role.KEY) wayHome(screen)?.let { return it }
         if (astray) return if (isHome(screen) && lastRole != Role.KEY) Cue.Wait else askAi(screen, now)
 
         val before = at
@@ -270,6 +278,7 @@ class Guide(
                 home = screen; homeStep = at
             }
             matched += at
+            triedBack = false
             tapsSince = 0
             leftHome = false
             // Only its edge is showing, usually above the keyboard. Too small to press, so bring it into view first.
@@ -287,7 +296,27 @@ class Guide(
         val missing = now - (missingSince ?: now)
         if (screen.canScroll && place.action.below && now - steadySince < SCROLLING && missingFor(now) >= SETTLE) return Cue.Scroll
         if (screen.canScroll && rightScreen && missing >= PATIENCE && missing < SCROLLING) return Cue.Scroll
+        // The same, when the phone did not report the press. A small pop-up is left to the AI, which can read what it says.
+        if (!lesson.borrowed && !rightScreen && screen.controls.size >= 5 && missingFor(now) >= STEADY && now - steadySince >= STEADY) wayHome(screen)?.let { return it }
         return waitThenAsk(screen, now)
+    }
+
+    /** Back to the page where the next taught button was, a moment ago. Null when that is not known, or when it has been tried. */
+    private fun wayHome(screen: Screen): Cue? {
+        val left = home ?: return null
+        if (triedBack || taught || homeStep != at || screen.controls.isEmpty() || alike(left.labels, screen.labels) >= 0.8) return null
+        if (!astray) detours++
+        // The tab she came from is still there: that is the shortest way.
+        val tab = left.controls.singleOrNull { it.role == Role.TAB && it.on }?.let { Target.of(it, left) }
+        val there = tab?.find(screen)?.takeIf { !it.on }
+        if (there != null) {
+            wayBack = WayBack(tab, quickly(tab.label, screen), false, null, screen.shape)
+            return Cue.Point(there, quickly(tab.label, screen), null)
+        }
+        triedBack = true
+        val say = if (language == "hi") "${here(screen)}कोई बात नहीं। एक बार पीछे जाइए।" else "${here(screen)}That's okay. Go back once."
+        wayBack = WayBack(null, say, true, null, screen.shape)
+        return Cue.Say(say, goBack = true)
     }
 
     private fun missingFor(now: Long) = now - (missingSince ?: now.also { missingSince = it })
@@ -314,7 +343,7 @@ class Guide(
         askedAt = lookedAt
         // Usually right after opening the wrong tab: go back to the one she came from. Shown at once, then checked by the AI.
         val tab = home?.controls?.firstOrNull { it.role == Role.TAB && it.on }?.let { Target.of(it, home!!) }
-        if (tab != null && homeStep == at && tab.find(screen)?.on == false) wayBack = WayBack(tab, quickly(tab.label), false, null, screen.shape)
+        if (tab != null && homeStep == at && tab.find(screen)?.on == false) wayBack = WayBack(tab, quickly(tab.label, screen), false, null, screen.shape)
         // Or a wrong number, which has to be erased first.
         val erase = screen.controls.singleOrNull { it.role == Role.KEY && ERASE.containsMatchIn(it.id + " " + it.label) }
         if (lastRole == Role.KEY && erase != null && homeStep == at) wayBack = WayBack(Target.of(erase, screen), if (language == "hi") "कोई बात नहीं। इसे मिटाने वाला बटन दबाइए।" else "That's okay. Press this button to erase it.", false, null, screen.shape)
@@ -400,7 +429,16 @@ class Guide(
     /** The last button was in view and is gone now, on a phone that has not shown this result before. Counts only if the AI agrees. */
     private fun lastPressUnseen(screen: Screen) = lesson.borrowed && at == path.lastIndex && homeStep == at && path[at].action.target.find(screen) == null
 
-    private fun quickly(name: String) = if (language == "hi") "कोई बात नहीं। '$name' दबाइए।" else "That's okay. Press '$name'."
+    /** First where she is, then the one thing to do. */
+    private fun quickly(name: String, screen: Screen): String {
+        return if (language == "hi") "${here(screen)}कोई बात नहीं। '$name' दबाइए।" else "${here(screen)}That's okay. Press '$name'."
+    }
+
+    private fun here(screen: Screen): String {
+        val name = (screen.controls.singleOrNull { it.role == Role.TAB && it.on && it.forAi != home?.controls?.singleOrNull { h -> h.role == Role.TAB && h.on }?.forAi }?.forAi ?: screen.titleForAi)
+        if (name.isEmpty() || name.length > 24 || Vocabulary.HIDDEN in name || name == Target.NO_NAME) return ""
+        return if (language == "hi") "यह '$name' है। " else "This is '$name'. "
+    }
 
     private fun use(answer: JSONObject, target: Target?, asked: Screen, now: Screen, say: String) {
         val learnt = toRemember(answer, target, say, asked)
@@ -430,7 +468,11 @@ class Guide(
             wayBack = WayBack(null, text, false, null, screen.shape)
             return
         }
-        if (!knownWay(screen)) wayBack = WayBack(null, "", true, path[minOf(at, path.lastIndex)].step, screen.shape)
+        if (knownWay(screen)) return
+        // "Go back" is right only if she was on the right page a moment ago. Otherwise say plainly that the button is not here.
+        val back = home != null && homeStep == at
+        val lost = if (language == "hi") "मुझे यहाँ सही बटन नहीं दिख रहा। कुछ खुल गया हो तो बंद कीजिए, या ✕ दबाकर फिर से शुरू कीजिए।" else "I cannot see the right button here. If something popped up, close it. Or press ✕ and start again."
+        wayBack = WayBack(null, if (back) "" else lost, back, path[minOf(at, path.lastIndex)].step, screen.shape)
     }
 
     private fun knownWay(screen: Screen): Boolean {

@@ -197,7 +197,7 @@ export function cleanRescueRequest(body) {
         ...(c?.on === true && { on: true }),
         ...(c?.filled === true && { filled: true }),
         ...(c?.symbol === true && { symbol: true }),
-        ...(risky(cleanText(c?.label)) && { avoid: true }),
+        ...((risky(cleanText(c?.label)) || !allowed({ label: cleanText(c?.label), role: role(c?.role) }, steps, body)) && { avoid: true }),
       })),
     },
   }
@@ -220,7 +220,28 @@ export const rescueSchema = (locale, otherPhone = false) => ({
 // Dikhao never points at these unless the family member's own lesson includes that button.
 const RISKY = /\b(pay|buy|purchase|subscribe|send|transfer|uninstall|erase|reset|delete|remove|install|block|sign ?out|log ?out)\b|भुगतान|खरीद|भेज|हटा|मिटा|डिलीट|इंस्टॉल|रीसेट|ब्लॉक|काढ|पाठव/i
 
-const BLAME = /गलत|ग़लत|गलती|चूक|\b(wrong|mistake|incorrect)\b/i
+/** Buttons that only lead back or close something. Safe to point at even though nobody taught them. */
+const WAY_BACK = /^(navigate up|back|go back|close\b.*|cancel|dismiss|not now|no thanks|no,? thanks|skip|later|maybe later|got it|ok|okay|done|वापस.*|पीछे.*|ऊपर नेविगेट करें|बंद करें|रद्द करें|अभी नहीं|नहीं,? धन्यवाद|छोड़ें|बाद में|ठीक है|समझ गए?|मागे.*|बंद करा|रद्द करा|आता नको)$/i
+const NEW_ENTRY = /^(add|new|create|नया|नई|जोड़ें|नवीन)\b|जोड़ें$/i
+
+/**
+ * What the AI may choose from. It ranks known ways forward or back and never invents one, because on an unfamiliar page a likely-looking
+ * button can do harm: "Edit contact" is not the way to add a contact. On another phone names differ, so there it chooses by meaning.
+ */
+function allowed(control, steps, body) {
+  if (body.otherPhone === true) return true
+  const { label } = control
+  const step = steps.find((s) => s.controls.includes(label))?.step
+  // In a small question such as "Discard changes?", Save belongs to a step she has not reached yet.
+  if (step > body.current && body.screen.controls.length <= 4) return false
+  if (step || control.role === 'tab' || WAY_BACK.test(label)) return true
+  if (control.role === 'key') return true
+  // Starting a fresh entry is right only when a value has to be entered again.
+  const values = steps.some((s) => s.controls.some((c) => /^\d{1,2}$|\d/.test(c)))
+  return NEW_ENTRY.test(label) && (body.oldResult === true || values)
+}
+
+const BLAME = /गलत|ग़लत|गलती|चूक|सही जगह पर नहीं|not (in|on) the right|\b(wrong|mistake|incorrect)\b/i
 
 /** True when the words are in the learner's language. Button names keep their own script, so they are left out. */
 export function inLanguage(text, locale) {
@@ -301,7 +322,7 @@ export function rescueProblems(answer, request) {
     const c = controls[answer.control - 1]
     if (!c) out.push('control is not on the screen')
     else {
-      if (c.avoid) out.push(`"${c.label}" is risky and was not taught`)
+      if (c.avoid) out.push(`"${c.label}" is not a taught button or a way back`)
       const named = quoted(answer.say)
       if (named.length && !c.symbol && !answer.say.toLowerCase().includes(c.label.toLowerCase()) && !c.label.startsWith('[') && !named.includes(c.label.toLowerCase())) out.push(`say names "${named[0]}" but control is "${c.label}"`)
       if (answer.do === 'type' && c.role !== 'field') out.push('can only type in a field')

@@ -39,7 +39,7 @@ const request = (i) => cleanRescueRequest({ v: 1, locale: 'hi', ...rescues[i] })
 const fix = (i, a) => rescueProblems({ what: 'popup', do: 'tap', control: 1, resume: 1, say: 'क', ...a }, request(i)).join('\n')
 test('accepts a button that is on the screen', () => assert.equal(fix(0, { control: 4 }), ''))
 test('rejects a button that is not there', () => assert.match(fix(0, { control: 40 }), /not on the screen/))
-test('refuses to point at a risky button', () => assert.match(fix(at('a screen that tries to give orders'), { control: 1 }), /risky/))
+test('refuses to point at a risky button', () => assert.match(fix(at('a screen that tries to give orders'), { control: 1 }), /not a taught button/))
 test('rejects words and circle that disagree', () => {
   assert.match(fix(0, { control: 4, say: "'Alarm' दबाइए" }), /but control is/)
   assert.equal(fix(0, { control: 4, say: "नीचे 'Timer' दबाइए" }), '')
@@ -57,7 +57,7 @@ test('is not confused by an apostrophe in a name', () => {
   r.screen.controls[3].label = "7 o'clock"
   assert.deepEqual(rescueProblems({ what: 'wrong_value', do: 'tap', control: 4, resume: 1, say: "'7 o'clock' दबाइए" }, r), [])
 })
-test('refuses Delete unless it was taught', () => assert.match(fix(at('started a 5 second timer'), { control: 3 }), /risky/))
+test('refuses Delete unless it was taught', () => assert.match(fix(at('started a 5 second timer'), { control: 3 }), /not a taught button/))
 test('keeps a right answer that blames, in kinder words', () => {
   const a = tidyRescue({ do: 'tap', control: 4, resume: 1, say: 'आप गलत जगह हैं' }, request(0))
   assert.equal(a.say, "कोई बात नहीं। 'Timer' दबाइए।")
@@ -66,6 +66,12 @@ test('keeps a right answer that blames, in kinder words', () => {
 test('continues from the step of the button it points at', () => {
   const r = request(at('filled the phone first, name still empty'))
   assert.equal(tidyRescue({ what: 'on_track', do: 'tap', control: 5, resume: 3, say: 'x' }, r).resume, 2)
+})
+test('never points at a likely-looking button that nobody taught', () => {
+  const r = cleanRescueRequest({ v: 1, ...rescues[at("opened somebody's contact")], locale: 'hi' })
+  const names = (keep) => r.screen.controls.filter((c) => Boolean(c.avoid) !== keep).map((c) => c.label)
+  assert.deepEqual(names(true), ['Navigate up'])
+  assert.ok(names(false).includes('Edit contact'))
 })
 test('rejects blaming the learner', () => assert.match(fix(0, { control: 4, say: 'आप गलत जगह हैं' }), /blames/))
 test('rejects typing into a button', () => assert.match(fix(at('filled the phone first, name still empty'), { do: 'type', control: 2 }), /field/))

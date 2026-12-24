@@ -11,6 +11,9 @@ function tooMany(who, limit, now = Date.now()) {
   return hits.length >= limit
 }
 
+/** Status codes and rule names only. Anything in quotes came from a screen or an answer, so it is taken out. */
+const why = (message) => message.replace(/"[^"]*"/g, '…').slice(0, 300)
+
 /** Wraps one AI job as a web endpoint. Logs outcomes only, never what was on anyone's screen. */
 export const endpoint = (name, job, perMinute) => async (req, res) => {
   res.setHeader('Cache-Control', 'no-store')
@@ -26,7 +29,7 @@ export const endpoint = (name, job, perMinute) => async (req, res) => {
     return send(200, answer)
   } catch (e) {
     if (e instanceof BadRequest) return send(400, { error: 'bad_request', detail: e.message })
-    console.error(JSON.stringify({ id, name, error: e instanceof AiUnavailable ? 'provider_or_validation' : 'internal' }))
+    console.error(JSON.stringify({ id, name, error: e instanceof AiUnavailable ? why(e.message) : 'internal' }))
     return send(503, { error: 'ai_unavailable' })
   }
 }

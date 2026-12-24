@@ -18,17 +18,23 @@ internal class PracticeHints(private val alone: Boolean) {
     }
 
     /** Called only for visible guidance. Waiting and re-reading the same screen cost no hints. */
-    fun show(cue: Cue, now: Long, safety: Boolean = false): Boolean {
+    fun show(cue: Cue, now: Long, safety: Boolean = false, lost: Boolean = false): Boolean {
         if (!alone) return true
         if (cue != current) {
             current = cue
             since = now
             shown = false
         }
-        if (!shown && !requested && !safety && now - since < 15_000) return false
+        if (!shown && !requested && !safety && now - since < (if (lost) LOST else STUCK)) return false
         if (!shown) count++
         shown = true
         requested = false
         return true
+    }
+
+    private companion object {
+        const val STUCK = 15_000L
+        /** On a wrong page she may not know that it is wrong. Leave a moment to notice, then help. */
+        const val LOST = 4_000L
     }
 }

@@ -6,6 +6,7 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
+import android.content.res.Configuration
 import android.os.PowerManager
 import android.os.Handler
 import android.os.Looper
@@ -18,12 +19,14 @@ import `in`.dikhao.app.Dikhao.t
 import `in`.dikhao.app.MainActivity
 import `in`.dikhao.app.R
 import `in`.dikhao.app.core.ClockTimer
+import `in`.dikhao.app.core.Control
 import `in`.dikhao.app.core.Cue
 import `in`.dikhao.app.core.Guide
 import `in`.dikhao.app.core.Lesson
 import `in`.dikhao.app.core.PracticeHints
 import `in`.dikhao.app.core.Private
 import `in`.dikhao.app.core.Recorder
+import `in`.dikhao.app.core.Role
 import `in`.dikhao.app.core.Screen
 import `in`.dikhao.app.core.inLanguage
 import kotlin.concurrent.thread
@@ -62,7 +65,7 @@ class GuideService : AccessibilityService() {
     }
 
     override fun onServiceConnected() {
-        overlay = Overlay(this); voice = Voice(this); reader = ScreenReader(resources.displayMetrics.heightPixels)
+        overlay = Overlay(this); voice = Voice(this); reader = ScreenReader { resources.displayMetrics.heightPixels }
         registerReceiver(screenOff, IntentFilter(Intent.ACTION_SCREEN_OFF))
         running = this
         Dikhao.start(this)
@@ -76,7 +79,7 @@ class GuideService : AccessibilityService() {
 
     fun practise(lesson: Lesson, alone: Boolean) {
         begin(Learning(lesson.app, lesson, alone, Dikhao.waysBack(lesson)))
-        if (Dikhao.onlineHelp && lesson.id != ClockTimer.SAMPLE) Ai.wake()
+        if (lesson.aiHelp == true && lesson.id != ClockTimer.SAMPLE) Ai.wake()
     }
 
     private fun controls(s: Session) {
@@ -184,8 +187,9 @@ class GuideService : AccessibilityService() {
         end()
         session = new
         thread { AppWords.load(this, new.app) { words -> handler.post { if (session === new) reader.words = words } } }
+        // Always from the front page. A page left open earlier, such as somebody's contact, is not where the lesson begins.
         val intent = packageManager.getLaunchIntentForPackage(new.app)
-        if (intent == null || runCatching { startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }.isFailure) {
+        if (intent == null || runCatching { startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)) }.isFailure) {
             end(); Dikhao.missingApp(); return
         }
         lookIn(400)
@@ -258,11 +262,12 @@ class GuideService : AccessibilityService() {
         if (!getSystemService(PowerManager::class.java).isInteractive || getSystemService(KeyguardManager::class.java).isKeyguardLocked) {
             pause(s); return
         }
-        val root = rootInActiveWindow ?: return away(s)
+        val root = rootInActiveWindow ?: return if (entered && !paused && screen == null && behind(s)) phoneAsks(s) else away(s)
         val app = root.packageName?.toString().orEmpty()
         if (app == packageName && root.window?.type == AccessibilityWindowInfo.TYPE_ACCESSIBILITY_OVERLAY) return
         // Opening Dikhao again is an explicit exit from the session, including a paused recording.
         if (entered && app == packageName) return end()
+        if (!paused && app in DIALOGS) return phoneAsks(s)
         if (app != s.app && (!entered || app !in AppWords.CHOOSERS) || Private.isBlocked(app)) return away(s)
         awaySince = null
         if (paused) {
@@ -291,6 +296,8 @@ class GuideService : AccessibilityService() {
         val clock = SystemClock.elapsedRealtime()
         val language = Dikhao.language
         val cue = s.guide.look(now, clock)
+        // Words count too, such as the time she is setting.
+        overlay.around = now.controls + now.words.map { Control("", "", Role.ITEM, left = 0, top = it.top, right = resources.displayMetrics.widthPixels, bottom = it.bottom) }
         val blocked = s.guide.covered(now)
         overlay.cover(blocked, t("अभी मत भेजिए", "Do not send yet")) {
             val why = s.guide.notFor()
@@ -300,7 +307,8 @@ class GuideService : AccessibilityService() {
         }
         if (cue is Cue.Point || cue is Cue.Say || cue == Cue.Scroll) {
             val safety = blocked.isNotEmpty() || (s.lesson.person != null && cue is Cue.Say)
-            if (!s.hints.show(cue, clock, safety)) {
+            val lost = cue is Cue.Point && cue.step == null || cue is Cue.Say && cue.goBack
+            if (!s.hints.show(cue, clock, safety, lost)) {
                 if (clock >= s.introUntil) { overlay.clear(); said = "" }
                 return
             }
@@ -308,7 +316,7 @@ class GuideService : AccessibilityService() {
         }
         when (cue) {
             is Cue.Point -> {
-                overlay.show(cue.say, cue.control)
+                overlay.show(cue.say, cue.control, progress = cue.step?.let { it to s.guide.lesson.steps.size })
                 if (said != cue.say || clock >= s.repeatAt) {
                     said = cue.say
                     voice.say(cue.say, language)
@@ -364,8 +372,8 @@ class GuideService : AccessibilityService() {
         else t("कोई बात नहीं, मैं देख रही हूँ…", "That's okay, let me look…")
         val request = s.guide.request(asked)
         val mine = generation
-        if (!Dikhao.onlineHelp || s.lesson.id == ClockTimer.SAMPLE) {
-            s.guide.onAnswer(null, asked, asked, helpOff = !Dikhao.onlineHelp)
+        if (s.lesson.aiHelp != true || s.lesson.id == ClockTimer.SAMPLE) {
+            s.guide.onAnswer(null, asked, asked, helpOff = true)
             lookIn(0)
             return
         }
@@ -389,14 +397,27 @@ class GuideService : AccessibilityService() {
         lookIn(0)
     }
 
+    /** The lesson's app is still on screen, behind something that Android does not let this service read. */
+    private fun behind(s: Session) = windows.any { it.type == AccessibilityWindowInfo.TYPE_APPLICATION && it.root?.packageName == s.app }
+
+    /** Android's own question, such as "Allow access to photos?". It is not read and no answer is suggested. The lesson carries on after it. */
+    private fun phoneAsks(s: Session) {
+        awaySince = null
+        if (screen != null) { screen = null; overlay.hide(); voice.stop(); if (s is Learning) { s.guide.interrupt(); s.hints.moved() } }
+        if (s !is Learning) return
+        val text = t("फ़ोन आपसे कुछ पूछ रहा है। पढ़कर खुद चुनिए, या घर में किसी से पूछ लीजिए।", "Your phone is asking you something. Read it and choose, or ask someone at home.")
+        overlay.show(text); speak(text)
+    }
+
     private fun away(s: Session) {
         val clock = SystemClock.elapsedRealtime()
         val since = awaySince ?: clock.also { awaySince = it }
         // A brief gap between two windows can have no root. Suppress all output immediately.
         if (entered) {
             overlay.hide(); voice.stop(); said = ""
-            if (clock - since >= 350 || rootInActiveWindow != null) pause(s)
-            else { screen = null; lookIn(350) }
+            // Turning the phone redraws the app, which takes longer.
+            if (clock - since >= 1500 || rootInActiveWindow != null) pause(s)
+            else { screen = null; lookIn(150) }
         }
         if (clock - since > 180_000) end()
     }
@@ -404,6 +425,11 @@ class GuideService : AccessibilityService() {
     private fun speak(text: String) { if (text != said) { said = text; voice.say(text, Dikhao.language) } }
 
     private fun openDikhao() = startActivity(Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP))
+
+    override fun onConfigurationChanged(newConfig: Configuration) {
+        super.onConfigurationChanged(newConfig)
+        if (::overlay.isInitialized) overlay.turned()
+    }
 
     override fun onInterrupt() {
         if (::voice.isInitialized) voice.stop()
@@ -418,6 +444,7 @@ class GuideService : AccessibilityService() {
     }
 
     companion object {
+        private val DIALOGS = setOf("com.android.permissioncontroller", "com.google.android.permissioncontroller")
         var running: GuideService? = null
             private set
     }

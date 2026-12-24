@@ -29,6 +29,10 @@ data class Lesson(
     val borrowed: Boolean = false,
     /** The one person this lesson sends to. Kept only on this phone. */
     val person: String? = null,
+    /** May the AI see short words from the learner's own screen when they are stuck? Null until someone has answered. Never sent along with a lesson. */
+    val aiHelp: Boolean? = null,
+    /** Detours in the last guided try, to compare with trying alone. */
+    val guidedTurns: Int? = null,
 ) {
     fun toJson(): String = JSONObject()
         .put("v", 1).put("id", id).put("app", app).put("appName", appName)
@@ -39,7 +43,7 @@ data class Lesson(
             }))
         }))
         .put("leftOut", JSONArray(leftOut.map { JSONObject(it) }))
-        .put("finish", JSONArray(finish.toList())).put("timesAlone", timesAlone).put("borrowed", borrowed).put("person", person).toString()
+        .put("finish", JSONArray(finish.toList())).put("timesAlone", timesAlone).put("borrowed", borrowed).put("person", person).put("aiHelp", aiHelp).put("guidedTurns", guidedTurns).toString()
 
     companion object {
         fun fromJson(text: String): Lesson {
@@ -52,6 +56,7 @@ data class Lesson(
                     })
                 },
                 o.getJSONArray("leftOut").objects().map(::words), o.getJSONArray("finish").strings().toSet(), o.optInt("timesAlone"), o.optBoolean("borrowed"), o.optString("person").ifEmpty { null },
+                if (o.has("aiHelp")) o.getBoolean("aiHelp") else null, if (o.has("guidedTurns")) o.getInt("guidedTurns") else null,
             )
         }
     }
