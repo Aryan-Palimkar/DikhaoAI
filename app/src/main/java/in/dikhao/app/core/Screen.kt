@@ -30,6 +30,8 @@ data class Screen(
     /** Words outside any list, with where they are. Used to see whose chat this is. Never leaves the phone. */
     val words: List<Word> = emptyList(),
     val height: Int = 0,
+    val timerEntry: String? = null,
+    val timerReadings: List<Int> = emptyList(),
 ) {
     /** Changes when the person reaches a different screen, but not when a clock ticks. */
     val shape: String get() = steady(titleForAi) + controls.joinToString("|") { it.id + (if (it.role == Role.KEY) it.label else steady(it.forAi)) + it.on }

@@ -6,6 +6,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import `in`.dikhao.app.core.ClockTimer
 import `in`.dikhao.app.core.Lesson
 import `in`.dikhao.app.core.Recorder
 import `in`.dikhao.app.core.inLanguage
@@ -25,7 +26,7 @@ sealed interface Page {
     data class Consent(val app: String, val preview: String) : Page
     data object Thinking : Page
     /** [sent] is what the AI received, or null when the lesson came from another phone. */
-    data class Review(val lesson: Lesson, val sent: String?) : Page
+    data class Review(val lesson: Lesson, val sent: String?, val sources: List<String> = emptyList()) : Page
     data class Message(val title: String, val text: String) : Page
     data class Problem(val text: String, val app: String?) : Page
     data class Ready(val lesson: Lesson) : Page
@@ -103,7 +104,11 @@ object Dikhao {
             val draft = answer?.let { runCatching { recorder.lessonFrom(it, UUID.randomUUID().toString()) }.getOrNull() }
             if (draft != null) recording = null
             page = when (draft) {
-                is Recorder.Draft.Ready -> Page.Review(draft.lesson, readable(request))
+                is Recorder.Draft.Ready -> Page.Review(draft.lesson, readable(request),
+                    List(answer!!.getJSONArray("steps").length()) { i ->
+                        val ids = answer.getJSONArray("steps").getJSONObject(i).getJSONArray("events")
+                        t("दिखाए गए कदम", "From your demonstration") + " • " + (0 until ids.length()).joinToString(", ") { ids.getString(it) }
+                    })
                 is Recorder.Draft.Question -> Page.Problem(draft.ask.inLanguage(language), app)
                 null -> Page.Problem(t("अभी AI से बात नहीं हो पाई। इंटरनेट देखकर फिर से कोशिश कीजिए।", "The AI could not be reached. Check the internet and try again."), null)
             }
@@ -130,9 +135,14 @@ object Dikhao {
         else page = Page.Message(t("यह पाठ नहीं भेज सकते", "This lesson cannot be sent"), t("यह किसी एक नाम या चैट के लिए है। वह दूसरे फ़ोन पर नहीं होगी।", "It is for one particular person or chat, which another phone will not have."))
     }
 
-    fun cancel() { asked++; recording = null; page = Page.Home }
+    fun cancel() {
+        asked++
+        recording = null
+        page = ((page as? Page.Access)?.then as? Page.Ready) ?: Page.Home
+    }
 
     fun save(lesson: Lesson) {
+        if (lesson.id == ClockTimer.SAMPLE) return
         val file = File(folder, "${lesson.id}.json")
         // The list is sorted by this date. Keep it, so a lesson never moves after practice.
         val made = file.lastModified()

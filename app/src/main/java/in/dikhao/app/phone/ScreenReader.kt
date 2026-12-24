@@ -3,6 +3,7 @@ package `in`.dikhao.app.phone
 import android.graphics.Rect
 import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityNodeInfo
+import `in`.dikhao.app.core.ClockTimer
 import `in`.dikhao.app.core.Control
 import `in`.dikhao.app.core.Private
 import `in`.dikhao.app.core.Recorder
@@ -34,7 +35,7 @@ class ScreenReader(private val screenHeight: Int) {
             app, clean(title), nodes.controls.map { c -> c.copy(label = c.label.replace(SPACES, " ").trim().take(60), forAi = clean(c.label).let { if (c.role == Role.KEY) it else safe(it, app) }) },
             nodes.texts.map { clean(it.first) }.filter { it.isNotEmpty() && it != title }.distinct(), nodes.scrolls,
             safe(clean(title), app), nodes.texts.map { safe(clean(it.first), app) }.filter { it.isNotEmpty() && it != Vocabulary.HIDDEN }.distinct(),
-            nodes.words, screenHeight,
+            nodes.words, screenHeight, nodes.timerEntry, nodes.timerReadings,
         )
     }
 
@@ -81,12 +82,19 @@ class ScreenReader(private val screenHeight: Int) {
         val texts = ArrayList<Pair<String, Rect>>()
         val words = ArrayList<Word>()
         var scrolls = false
+        var timerEntry: String? = null
+        val timerReadings = ArrayList<Int>()
 
         fun visit(node: AccessibilityNodeInfo, inControl: Control?, inList: Boolean = false) {
             if (!node.isVisibleToUser) return
             val r = Rect().also { node.getBoundsInScreen(it) }
             if (r.isEmpty) return
-            if (node.isPassword) sawPassword = true
+            if (node.isPassword) { sawPassword = true; return }
+            if (node.packageName == ClockTimer.APP) when (shortId(node)) {
+                "timer_setup_time" -> timerEntry = ClockTimer.entry(node.text?.toString().orEmpty())
+                // Clock sorts active timers by expiry, so the new one can appear in any row.
+                "timer_text" -> ClockTimer.remaining(node.text?.toString().orEmpty())?.let(timerReadings::add)
+            }
             val list = node.collectionInfo != null || LISTS.any { it in (node.className ?: "") }
             if (node.isScrollable && r.height() > screenHeight / 3) scrolls = true
 

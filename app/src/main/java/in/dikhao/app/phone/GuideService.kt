@@ -16,9 +16,11 @@ import android.view.accessibility.AccessibilityWindowInfo
 import `in`.dikhao.app.Dikhao
 import `in`.dikhao.app.Dikhao.t
 import `in`.dikhao.app.MainActivity
+import `in`.dikhao.app.core.ClockTimer
 import `in`.dikhao.app.core.Cue
 import `in`.dikhao.app.core.Guide
 import `in`.dikhao.app.core.Lesson
+import `in`.dikhao.app.core.PracticeHints
 import `in`.dikhao.app.core.Private
 import `in`.dikhao.app.core.Recorder
 import `in`.dikhao.app.core.Screen
@@ -31,11 +33,9 @@ class GuideService : AccessibilityService() {
     private class Teaching(override val app: String, val recorder: Recorder) : Session
     private class Learning(override val app: String, val lesson: Lesson, val alone: Boolean, val ways: MutableMap<String, String>) : Session {
         val guide = Guide(lesson, Dikhao.language, ways)
-        var hints = 0
-        var helpFor: Int? = null
-        var waitingSince = 0L
-        val introUntil = SystemClock.elapsedRealtime() + 4500
-        var step: Int? = null
+        val hints = PracticeHints(alone)
+        var introUntil = 0L
+        var repeatAt = 0L
     }
 
     private val handler = Handler(Looper.getMainLooper())
@@ -73,7 +73,7 @@ class GuideService : AccessibilityService() {
 
     fun practise(lesson: Lesson, alone: Boolean) {
         begin(Learning(lesson.app, lesson, alone, Dikhao.waysBack(lesson)))
-        if (Dikhao.onlineHelp) Ai.wake()
+        if (Dikhao.onlineHelp && lesson.id != ClockTimer.SAMPLE) Ai.wake()
     }
 
     private fun controls(s: Session) {
@@ -93,7 +93,8 @@ class GuideService : AccessibilityService() {
                     Overlay.Button("↻", t("फिर से सुनें", "Say it again")) { said.takeIf { it.isNotEmpty() }?.let { voice.say(it, Dikhao.language) } },
                     pause, stop,
                 ))
-                if (s.alone && s.step == null) {
+                if (s.alone) {
+                    s.introUntil = SystemClock.elapsedRealtime() + 4500
                     val text = s.lesson.goal.inLanguage(Dikhao.language) + "\n" + t("मदद चाहिए तो ? दबाइए।", "Press ? if you want help.")
                     overlay.show(text); speak(text)
                 }
@@ -111,7 +112,7 @@ class GuideService : AccessibilityService() {
         if (paused) return
         paused = true
         generation++
-        if (s is Learning) s.guide.interrupt()
+        if (s is Learning) { s.guide.interrupt(); s.hints.moved() }
     }
 
     private fun offerResume(s: Session) {
@@ -121,7 +122,6 @@ class GuideService : AccessibilityService() {
                 if (session === s) {
                     paused = false
                     entered = false
-                    if (s is Learning) s.waitingSince = SystemClock.elapsedRealtime()
                     overlay.hide()
                     lookIn(0)
                 }
@@ -167,17 +167,23 @@ class GuideService : AccessibilityService() {
         val s = session ?: return
         val from = event.packageName?.toString() ?: return
         if (completing) return
-        if (paused || !entered || event.isPassword) { lookIn(0); return }
+        if (paused || !entered || screen == null || event.isPassword) { lookIn(120); return }
         if (from == s.app || from in AppWords.CHOOSERS) when (event.eventType) {
             AccessibilityEvent.TYPE_VIEW_CLICKED -> reader.target(event, screen)?.let { target ->
                 val secret = reader.isSecretKey(target, screen)
                 if (s is Teaching) { if (secret) s.recorder.onType(reader.numberBox(screen!!)) else s.recorder.onTap(target, SystemClock.elapsedRealtime()) }
-                if (s is Learning) { overlay.clear(); voice.stop(); said = ""; if (secret) s.guide.onType(reader.numberBox(screen!!), SystemClock.elapsedRealtime()) else s.guide.onTap(target, SystemClock.elapsedRealtime()); s.waitingSince = SystemClock.elapsedRealtime() }
+                if (s is Learning) {
+                    overlay.clear(); voice.stop(); said = ""
+                    s.hints.moved()
+                    s.introUntil = 0L
+                    if (secret) s.guide.onType(reader.numberBox(screen!!), SystemClock.elapsedRealtime())
+                    else s.guide.onTap(target, SystemClock.elapsedRealtime())
+                }
             }
             AccessibilityEvent.TYPE_VIEW_SCROLLED -> if (s is Teaching) s.recorder.onScroll(SystemClock.elapsedRealtime())
             AccessibilityEvent.TYPE_VIEW_TEXT_CHANGED -> if (event.source?.isEditable == true && !event.isPassword) reader.target(event, screen)?.let { target ->
                 if (s is Teaching) s.recorder.onType(target)
-                if (s is Learning) { s.guide.onType(target, SystemClock.elapsedRealtime()); s.waitingSince = SystemClock.elapsedRealtime() }
+                if (s is Learning) { s.guide.onType(target, SystemClock.elapsedRealtime()); s.hints.moved() }
             }
         }
         lookIn(120)
@@ -201,6 +207,8 @@ class GuideService : AccessibilityService() {
         val root = rootInActiveWindow ?: return away(s)
         val app = root.packageName?.toString().orEmpty()
         if (app == packageName && root.window?.type == AccessibilityWindowInfo.TYPE_ACCESSIBILITY_OVERLAY) return
+        // Opening Dikhao again is an explicit exit from the session, including a paused recording.
+        if (entered && app == packageName) return end()
         if (app != s.app && (!entered || app !in AppWords.CHOOSERS) || Private.isBlocked(app)) return away(s)
         awaySince = null
         if (paused) return offerResume(s)
@@ -225,27 +233,40 @@ class GuideService : AccessibilityService() {
         val clock = SystemClock.elapsedRealtime()
         val language = Dikhao.language
         val cue = s.guide.look(now, clock)
-        overlay.cover(s.guide.covered(now), t("अभी मत भेजिए", "Do not send yet")) { val why = s.guide.notFor(); overlay.show(why, backHint = true); voice.say(why, language) }
+        val blocked = s.guide.covered(now)
+        overlay.cover(blocked, t("अभी मत भेजिए", "Do not send yet")) {
+            val why = s.guide.notFor()
+            s.hints.request()
+            overlay.show(why, backHint = true)
+            voice.say(why, language)
+        }
+        if (cue is Cue.Point || cue is Cue.Say || cue == Cue.Scroll) {
+            val safety = blocked.isNotEmpty() || (s.lesson.person != null && cue is Cue.Say)
+            if (!s.hints.show(cue, clock, safety)) {
+                if (clock >= s.introUntil) { overlay.clear(); said = "" }
+                return
+            }
+            s.introUntil = 0L
+        }
         when (cue) {
             is Cue.Point -> {
-                if (cue.step != s.step) { s.step = cue.step; s.waitingSince = clock }
-                val quiet = s.alone && cue.step != null && s.helpFor != cue.step
-                if (quiet && clock - s.waitingSince < 15_000) { if (clock > s.introUntil || s.step != 0) { overlay.clear(); said = "" } }
-                else {
-                    if (s.alone && s.helpFor != cue.step || cue.step == null && said != cue.say) s.hints++
-                    s.helpFor = cue.step
-                    overlay.show(cue.say, cue.control)
-                    speak(cue.say)
-                    if (clock - s.waitingSince > 14_000) { s.waitingSince = clock; voice.say(cue.say, language) }
+                overlay.show(cue.say, cue.control)
+                if (said != cue.say || clock >= s.repeatAt) {
+                    said = cue.say
+                    voice.say(cue.say, language)
+                    s.repeatAt = clock + 15_000
                 }
             }
             is Cue.Say -> {
-                if (s.alone && said != cue.say && cue.say.isNotEmpty()) s.hints++
                 val text = cue.say.ifEmpty { t("कोई बात नहीं। एक बार पीछे जाइए।", "That's okay. Go back once.") }
-                if (s.alone && cue.say.isEmpty() && said != text) s.hints++
-                overlay.show(text, backHint = cue.goBack, scrollHint = cue.scroll); speak(text)
+                overlay.show(text, backHint = cue.goBack, scrollHint = cue.scroll)
+                speak(text)
             }
-            Cue.Scroll -> { val text = t("नीचे और भी है। उँगली से ऊपर खिसकाइए।", "There is more below. Slide up with your finger."); if (s.alone && said != text) s.hints++; overlay.show(text, scrollHint = true); speak(text) }
+            Cue.Scroll -> {
+                val text = t("नीचे और भी है। उँगली से ऊपर खिसकाइए।", "There is more below. Slide up with your finger.")
+                overlay.show(text, scrollHint = true)
+                speak(text)
+            }
             Cue.Wait -> overlay.dropIfGone(now.controls)
             Cue.AskAi -> askAi(s, now)
             Cue.Done -> {
@@ -253,7 +274,7 @@ class GuideService : AccessibilityService() {
                 val text = s.lesson.success.inLanguage(language)
                 overlay.show("✓  $text"); speak(text)
                 handler.removeCallbacks(look); nextLook = Long.MAX_VALUE
-                handler.postDelayed({ if (session === s) { end(); Dikhao.finished(s.guide.lesson, s.alone, s.hints, s.guide.wrongTurns); openDikhao() } }, 1400)
+                handler.postDelayed({ if (session === s) { end(); Dikhao.finished(s.guide.lesson, s.alone, s.hints.count, s.guide.wrongTurns); openDikhao() } }, 1400)
             }
             Cue.Lost -> {
                 end()
@@ -268,7 +289,7 @@ class GuideService : AccessibilityService() {
         else t("कोई बात नहीं, मैं देख रही हूँ…", "That's okay, let me look…")
         val request = s.guide.request(asked)
         val mine = generation
-        if (!Dikhao.onlineHelp) {
+        if (!Dikhao.onlineHelp || s.lesson.id == ClockTimer.SAMPLE) {
             s.guide.onAnswer(null, asked, asked)
             lookIn(0)
             return
@@ -288,8 +309,7 @@ class GuideService : AccessibilityService() {
 
     private fun help() {
         val s = session as? Learning ?: return
-        if (s.helpFor != s.step) s.hints++
-        s.helpFor = s.step
+        s.hints.request()
         said = ""
         lookIn(0)
     }

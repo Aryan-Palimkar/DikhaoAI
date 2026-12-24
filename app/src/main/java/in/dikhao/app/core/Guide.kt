@@ -59,7 +59,9 @@ class Guide(
     /** Taught actions she really did this time. A result left over from yesterday must not count as success. */
     private val done = mutableSetOf<Int>()
     private val didMost get() = done.size * 2 >= path.size
-    var wrongTurns = 0; private set
+    private val timer = ClockTimer.from(taught)
+    private var detours = 0
+    val wrongTurns get() = timer?.wrongTurns ?: detours
     var finished = false; private set
     /** True while the phone's own quick answer is showing and the AI is still checking. */
     val isGuessing get() = asking != null && wayBack != null
@@ -71,6 +73,7 @@ class Guide(
 
     /** Never carry a rescue or a recipient check across an interruption. */
     fun interrupt() {
+        timer?.interrupt()
         asking = null
         wayBack = null
         rightPerson = false
@@ -82,6 +85,7 @@ class Guide(
     }
 
     fun onTap(target: Target, now: Long) {
+        timer?.press(target, now)
         recent.addLast(target.forAi); if (recent.size > 6) recent.removeFirst()
         movedAt = now
         missingSince = null
@@ -119,6 +123,12 @@ class Guide(
     }
 
     fun look(screen: Screen, now: Long): Cue {
+        timer?.look(screen, now, language)?.let {
+            asking = null
+            wayBack = null
+            if (it == Cue.Done) finished = true
+            return it
+        }
         lesson.person?.let { name ->
             val only = screen.isOnlyFor(name)
             othersToo = only == false
@@ -184,7 +194,7 @@ class Guide(
     private fun next(screen: Screen, now: Long): Cue {
         if (finished) return Cue.Done
         // Checked before anything else, because a tip or a list can cover the result a moment later.
-        if (at >= path.size && didMost && looksFinished(screen)) { finish(screen); return Cue.Done }
+        if (timer == null && at >= path.size && didMost && looksFinished(screen)) { finish(screen); return Cue.Done }
         lookedAt = now
         if (screen.shape != steadyShape) { steadyShape = screen.shape; steadySince = now }
         if (astray || asking != null || wayBack != null) {
@@ -388,7 +398,7 @@ class Guide(
         val resume = if (answer.getString("what") == "popup") null else answer.getInt("resume") - 1
         when {
             // The AI alone may not declare success. Every step must be done, or the screen must look like the end of the demonstration.
-            answer.getString("what") == "finished" && didMost && (at >= path.size || looksFinished(now) || lastPressUnseen(now)) -> finish(now)
+            answer.getString("what") == "finished" && timer == null && didMost && (at >= path.size || looksFinished(now) || lastPressUnseen(now)) -> finish(now)
             answer.getString("do") in listOf("tap", "type") && target != null -> wayBack = WayBack(target, say, false, resume, now.shape, learnt = learnt)
             answer.getString("do") == "go_back" -> wayBack = WayBack(null, say, true, resume, now.shape, learnt = learnt)
             answer.getString("do") == "scroll" && now.canScroll -> wayBack = WayBack(null, say, false, resume, now.shape, scroll = true)
@@ -434,7 +444,7 @@ class Guide(
     private fun forward() { at++; missingSince = null; typedAt = null }
 
     private fun leavePath() {
-        if (!astray) wrongTurns++
+        if (!astray) detours++
         astray = true
         tapsOff = true
     }
