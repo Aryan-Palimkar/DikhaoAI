@@ -1,2 +1,2 @@
 // A full https address of the real app on a virtual phone. While it is empty, the link is not shown.
-export const virtualPhoneUrl = ''
+export const virtualPhoneUrl = "https://appetize.io/app/b_emge376hmr4pgxc4ffe7tmbtxi?device=pixel7&osVersion=15.0&adbShellCommand=nohup%20sh%20-c%20%27sleep%208%3B%20pm%20uninstall%20io.appetize.automations%3B%20settings%20put%20secure%20enabled_accessibility_services%20in.dikhao.app%2Fin.dikhao.app.phone.GuideService%3B%20settings%20put%20secure%20accessibility_enabled%201%27%20%3E%2Fdev%2Fnull%202%3E%261%20%26"

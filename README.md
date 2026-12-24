@@ -11,6 +11,7 @@ Show me once. Let me try. Help me when I get stuck.
 |---|---|
 | **[Download the Android app](https://github.com/Aryan-Palimkar/DikhaoAI/releases/latest/download/dikhao.apk)** | Android 8 or newer. Allow installing, then turn on Dikhao under Settings > Accessibility. If it is greyed out: App info > menu > Allow restricted settings. For safe practice, add the pretend [Sample Chat](https://github.com/Aryan-Palimkar/DikhaoAI/releases/latest/download/sample-chat.apk). |
 | **[Try it online](https://dikhao-ai.vercel.app)** | No install and no login. Four ready tasks in a pretend phone: set a timer, save a number, send a photo that opens once, make text bigger. Or teach one your own way to the live AI. |
+| **[Open the real app on a virtual phone](https://appetize.io/app/b_emge376hmr4pgxc4ffe7tmbtxi?device=pixel7&osVersion=15.0&adbShellCommand=nohup%20sh%20-c%20%27sleep%208%3B%20pm%20uninstall%20io.appetize.automations%3B%20settings%20put%20secure%20enabled_accessibility_services%20in.dikhao.app%2Fin.dikhao.app.phone.GuideService%3B%20settings%20put%20secure%20accessibility_enabled%201%27%20%3E%2Fdev%2Fnull%202%3E%261%20%26)** | The Android app in your browser, about 3 minutes a visit. Press Tap to Start, wait 15 seconds while the screen permission is set, press Skip, then Show a task and choose Clock. If it is busy or used up for the month, use one of the two above. |
 
 Making a lesson and getting AI help need the internet. Following a lesson does not.
 

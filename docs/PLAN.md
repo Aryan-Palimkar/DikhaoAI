@@ -50,6 +50,6 @@ Movement (`Motion.kt`) shows what changed, then stops. Nothing blinks, buttons w
 ## Known risks
 
 - Google can block apps like this in India when they are installed from a browser or WhatsApp, so the public demo cannot depend on the APK. ([Google](https://blog.google/intl/en-in/products/launching-enhanced-fraud-protection-pilot-in-india/))
-- Appetize has not been tested with this app.
+- The virtual phone (Appetize) is on a free plan with 30 minutes a month. The web demo does not depend on it.
 - Apps differ between phone brands and versions.
 - The free AI plan has a rate limit, which repeated testing already hits. A slow or refused answer falls back to a simpler way back.
