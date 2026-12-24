@@ -15,6 +15,8 @@ import `in`.dikhao.app.core.Place
 import `in`.dikhao.app.core.Private
 import `in`.dikhao.app.core.Recorder
 import `in`.dikhao.app.core.Screen
+import `in`.dikhao.app.core.Target
+import `in`.dikhao.app.core.Vocabulary
 import `in`.dikhao.app.core.controlAt
 import `in`.dikhao.app.core.likeness
 import `in`.dikhao.app.core.pageOf
@@ -150,9 +152,12 @@ class TeachingDesk(private val service: AccessibilityService, private val app: S
 
     private fun see(s: Screen) { page = s; recorder.onScreen(s, SystemClock.elapsedRealtime()) }
 
-    private fun place(t: Touches.Touch, on: Screen): Place {
+    private fun place(t: Touches.Touch, on: Screen): Place? {
         val edge = 24 * metrics.density
-        return Place(if (onSystem(t.x, t.y)) null else controlAt(on, t.x, t.y, (8 * metrics.density).toInt()), t.x < edge || t.x > metrics.widthPixels - edge)
+        val control = if (onSystem(t.x, t.y)) null else controlAt(on, t.x, t.y, (8 * metrics.density).toInt())
+        // The whole page as one nameless button says nothing. Then it is asked what was pressed.
+        if (control != null && control.bottom - control.top > metrics.heightPixels * 0.45 && (control.label == Target.NO_NAME || Vocabulary.HIDDEN in control.forAi)) return null
+        return Place(control, t.x < edge || t.x > metrics.widthPixels - edge)
     }
 
     /** On the keyboard, or on the phone's own bar with Back and Home. */

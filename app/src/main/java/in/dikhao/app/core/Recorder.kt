@@ -62,6 +62,10 @@ class Recorder(private val app: String, private val appName: String) {
         touchedAt = now; flow = 1.0; carried = place?.on?.top ?: 0; rolled = false; scrolling = false
     }
 
+    /** How each touch was understood, for finding faults. Holds only names that the AI may see. */
+    val notes = mutableListOf<String>()
+    private fun note(text: String) { if (notes.size < 200) notes += text }
+
     /** Call when the demonstration is over, before anything else is asked of it. */
     fun close() = judge()
 
@@ -75,11 +79,25 @@ class Recorder(private val app: String, private val appName: String) {
         val nothing = from == null || to == null || unchanged(from, to)
         // A list also reports scrolling when it only opens. In a real scroll the buttons around the list stay, or each look still shows some of the last.
         val around = if (from == null || to == null) null else likeness(pageOf(from, rows = false), pageOf(to, rows = false))
-        if (nothing || scrolling && rolled || touch.slid && (around?.let { it >= 0.6 } ?: (flow >= 0.3)) || from?.keyboard != to?.keyboard && alike >= 0.5) { events.removeAt(i); shorten(); return }
+        // A button that stands outside any list, under the finger, was pressed unless it moved away with a scroll. How far the next page had opened
+        // by the next touch must make no difference, or a quick teacher gets another lesson than a slow one.
+        val button = touch.place?.on?.takeIf { it.role == Role.BUTTON || it.role == Role.TAB || it.role == Role.SWITCH }
+        // Pressed twice because nothing seemed to happen at first.
+        val again = button != null && from != null && (events.getOrNull(i - 1) as? Event.Tap)?.target == Target.of(button, from)
+        val drop = when {
+            from == null || again -> true
+            to != null && from.keyboard != to.keyboard && alike >= 0.5 -> true
+            // Kept even if nothing was seen to change: the next touch may have come before the next look.
+            button != null -> scrolling && rolled
+            to == null -> true
+            else -> nothing || scrolling && rolled || touch.slid && (around?.let { it >= 0.6 } ?: (flow >= 0.3))
+        }
+        note("${touch.place?.on?.let { "${it.forAi} ${it.role} ${it.id}" } ?: if (touch.place == null) "no place" else "nothing there"}: ${if (drop) "dropped" else "kept"} same=$nothing slid=${touch.slid} rolled=$rolled around=$around keyboard=${from?.keyboard}>${to?.keyboard}")
+        if (drop) { events.removeAt(i); shorten(); return }
         val place = touch.place ?: return
-        val returned = pageBefore(i, from!!)?.let { (likeness(pageOf(it), to!!) ?: 0.0) >= 0.8 } == true
+        val returned = to != null && pageBefore(i, from!!)?.let { (likeness(pageOf(it), to) ?: 0.0) >= 0.8 } == true
         if (returned && (place.edge || place.on == null)) events[i] = touch.copy(back = true)
-        else if (place.on != null) events[i] = Event.Tap(Target.of(place.on, from))
+        else if (place.on != null) events[i] = Event.Tap(Target.of(place.on, from!!))
         // Nothing can be pressed there, so the page changed by itself.
         else { events.removeAt(i); shorten() }
     }

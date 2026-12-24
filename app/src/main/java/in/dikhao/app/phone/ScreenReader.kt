@@ -147,6 +147,10 @@ class ScreenReader(private val screenHeight: () -> Int) {
                     // A button inside a button with the same name is one button to a person.
                     if (inControl == null || inControl.label != here.label) { controls += here; owner = controls.lastIndex }
                 }
+            } else if (here != null && here.id.isNotEmpty() && isStage(here) && isPicture(node, r) && node.childCount == 0) {
+                // On a photo page the whole picture can be one button, and the small ones drawn on it are not marked as buttons.
+                val name = label(node); val id = shortId(node)
+                if (name.isNotEmpty() || id.isNotEmpty()) controls += Control(name.ifEmpty { Target.NO_NAME }, id, Role.BUTTON, r.left, r.top, r.right, r.bottom, node.isSelected, symbol = true)
             } else if (here == null) {
                 (node.text ?: node.contentDescription)?.toString()?.takeIf { it.isNotBlank() }?.let { texts += it to r }
             }
@@ -156,6 +160,13 @@ class ScreenReader(private val screenHeight: () -> Int) {
             }
             for (i in 0 until node.childCount) { node.getChild(i)?.let { visit(it, here, inList || list) }; owner = mine }
         }
+    }
+
+    private fun isStage(c: Control) = c.bottom - c.top > screenHeight() * 0.45
+
+    private fun isPicture(node: AccessibilityNodeInfo, r: Rect): Boolean {
+        val most = screenHeight() * 0.12
+        return r.height() in 1..most.toInt() && r.width() in 1..(most * 2).toInt() && (node.contentDescription != null || node.className?.let { "Image" in it || "Button" in it } == true)
     }
 
     /** Some drop-down lists call themselves editable, but nobody can type in them. */

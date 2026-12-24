@@ -87,6 +87,29 @@ class TouchTest {
         r.close(); assertEquals(1, r.actions)
     }
 
+    @Test fun theSpeedOfTheTeacherMakesNoDifference() {
+        // From four real tries: the photo tray slides up over the camera and reports scrolling, and the next touch can come at any moment of that.
+        val camera = page("Effects", "Flash", "Shutter", "Gallery", "Switch camera", "Camera home")
+        val halfway = page("Effects", "Flash", "Shutter")
+        val both = page("Effects", "Flash", "Shutter", "Camera settings", "Open camera", "Cancel")
+        val tray = page("Camera settings", "Open camera", "Cancel", "Choose several")
+        val photo = Control("Photo", "", Role.ITEM, 0, 900, 350, 1250, symbol = true, forAi = hidden)
+        for (seen in listOf(emptyList(), listOf(camera), listOf(halfway), listOf(both), listOf(halfway, both), listOf(both, tray), listOf(tray))) {
+            val r = Recorder("i", "Instagram"); var now = 1000L
+            r.onScreen(camera, now); r.onTouch(now, Place(camera.controls.first { it.label == "Gallery" })); r.onScroll(now + 80)
+            for (s in seen) { now += 130; r.onScreen(s, now) }
+            val last = seen.lastOrNull() ?: camera
+            r.onTouch(now + 100, Place(photo)); r.onScreen(page("Text", "Draw", "Send"), now + 700); r.close()
+            assertEquals("after ${seen.map { it.labels }} on ${last.labels}", 2, r.actions); assertEquals(null, r.unsure())
+        }
+    }
+
+    @Test fun aSecondTryOfTheSameButtonIsOnePress() {
+        val s = page("Gallery", "Flash", "Shutter")
+        r.onScreen(s, 0); val on = Place(s.controls[0]); r.onTouch(1000, on); r.onTouch(1700, on); r.onScreen(page("Photos", "Albums", "Cancel"), 2400); r.close()
+        assertEquals(1, r.actions)
+    }
+
     private fun press(s: Screen, label: String?, now: Long, edge: Boolean = false) {
         r.onScreen(s, now); r.onTouch(now, Place(label?.let { l -> s.controls.first { it.label.startsWith(l) } }, edge))
     }

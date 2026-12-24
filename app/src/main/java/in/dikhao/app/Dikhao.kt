@@ -176,6 +176,12 @@ object Dikhao {
         recording = Recording(recorder, app, request)
         // For finding faults with a cable. Only what the AI would get, only in test builds, and replaced each time.
         if (BuildConfig.DEBUG) runCatching { File(context.filesDir, "last-recording.json").writeText(request.toString()) }
+        // A developer's own build keeps the last few, to see why two were different.
+        if (BuildConfig.DEBUG && BuildConfig.SERVER.startsWith("http://")) runCatching {
+            val kept = File(context.filesDir, "recordings").apply { mkdirs() }
+            File(kept, "${System.currentTimeMillis()}.json").writeText(request.put("notes", org.json.JSONArray(recorder.notes)).toString()); request.remove("notes")
+            kept.listFiles()?.sortedByDescending { it.name }?.drop(12)?.forEach { it.delete() }
+        }
         page = Page.Consent(app, readable(request), request.getJSONArray("events").objects().count { it.getString("kind") != "screen" },
             request.getJSONArray("events").objects().count { it.optString("choice") == "own" })
     }

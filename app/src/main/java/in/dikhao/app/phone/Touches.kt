@@ -34,6 +34,8 @@ class Touches(
     private var exact = false
     private var keyboard = false
     private var failed = false
+    /** This phone refuses the mode altogether. */
+    private var unusable = false
     private var quiet = false
     private var consecutive = 0
     private var missed = 0
@@ -50,6 +52,8 @@ class Touches(
         placedAt = 0L
         passedAt = 0L
         missed = 0
+        // One bad moment must not decide how every later demonstration is recorded.
+        if (!unusable) failed = false
         val mine = ++generation
         // Before position reporting is ready, Android and the app still receive normal taps.
         overlay.feel { at ->
@@ -119,7 +123,7 @@ class Touches(
         if (!on) {
             runCatching { unregister?.invoke() }
             unregister = null
-        } else if (changed.isFailure) giveUp()
+        } else if (changed.isFailure) { unusable = true; giveUp() }
     }
 
     private fun giveUp() {
@@ -155,7 +159,7 @@ class Touches(
                 if (e.actionMasked == MotionEvent.ACTION_UP && before != null &&
                     e.eventTime - before.at in 0..700 && hypot(e.rawX - before.x, e.rawY - before.y) < 24 * service.resources.displayMetrics.density) {
                     last = null
-                    main.post { if (mine == generation && exact) { giveUp(); missedTap() } }
+                    main.post { if (mine == generation && exact) { if (missed++ > 0) giveUp(); missedTap() } }
                 }
                 if (e.actionMasked != MotionEvent.ACTION_DOWN) return
                 val touch = Touch(e.rawX.toInt(), e.rawY.toInt(), e.eventTime)
