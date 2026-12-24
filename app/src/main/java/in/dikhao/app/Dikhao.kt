@@ -18,6 +18,7 @@ import `in`.dikhao.app.phone.Ai
 import `in`.dikhao.app.phone.GuideService
 import `in`.dikhao.app.phone.OtherPhones
 import org.json.JSONObject
+import `in`.dikhao.app.core.LessonFailure
 import java.io.File
 import java.util.UUID
 
@@ -39,7 +40,7 @@ sealed interface Page {
     /** [sent] is what the AI received, or null when the lesson came from another phone. */
     data class Review(val lesson: Lesson, val sent: String?, val sources: List<String> = emptyList(), val noticed: List<Noticed> = emptyList()) : Page
     data class Message(val title: String, val text: String) : Page
-    data class Problem(val text: String, val app: String?) : Page
+    data class Problem(val text: String, val app: String?, val attempt: Int = 0) : Page
     data class Ready(val lesson: Lesson) : Page
     /** Asked once for each lesson, before its first practice. */
     data class AskHelp(val lesson: Lesson, val alone: Boolean) : Page
@@ -182,9 +183,10 @@ object Dikhao {
     fun askAgain() {
         if (page !is Page.Consent && page !is Page.Problem) return
         val (recorder, app, request) = recording ?: return cancel()
+        val attempt = ((page as? Page.Problem)?.attempt ?: 0) + 1
         page = Page.Thinking
         val mine = ++asked
-        Ai.lesson(request) { answer ->
+        Ai.lesson(request) { answer, status ->
             if (mine != asked || page != Page.Thinking) return@lesson
             val draft = answer?.let { runCatching { recorder.lessonFrom(it, UUID.randomUUID().toString()) }.getOrNull() }
             if (draft != null) clearDraft()
@@ -195,9 +197,30 @@ object Dikhao {
                         t("दिखाए गए कदम", "From your demonstration") + " • " + (0 until ids.length()).joinToString(", ") { ids.getString(it) }
                     }, noticed(request, answer, draft.lesson))
                 is Recorder.Draft.Question -> Page.Problem(draft.ask.inLanguage(language), app)
-                null -> Page.Problem(t("अभी AI से बात नहीं हो पाई। इंटरनेट देखकर फिर से कोशिश कीजिए।", "The AI could not be reached. Check the internet and try again."), null)
+                null -> lessonProblem(status, app, attempt)
             }
         }
+    }
+
+    private fun lessonProblem(status: Int, app: String, attempt: Int): Page.Problem {
+        val reason = LessonFailure.from(status, BuildConfig.SERVER.startsWith("http://127.0.0.1:"))
+        val text = when (reason) {
+            LessonFailure.Shorter -> {
+                clearDraft()
+                return Page.Problem(t("इस बार एक छोटा काम दिखाएँ। केवल ज़रूरी बटन दबाएँ।",
+                    "Show a shorter task with just the essential taps. This recording couldn’t be processed."), app)
+            }
+            LessonFailure.Usb -> t("कंप्यूटर से कनेक्शन नहीं हुआ। USB केबल और कंप्यूटर पर चल रहे सर्वर की जाँच करें।",
+                "Can’t reach the computer. Check the USB cable, the demo server and USB port forwarding.")
+            LessonFailure.Network -> t("सर्वर से कनेक्शन नहीं हुआ। इंटरनेट जाँचकर फिर कोशिश करें।",
+                "Can’t reach the lesson server. Check your connection and try again.")
+            LessonFailure.Limit -> t("एक मिनट रुककर फिर कोशिश करें।", "Too many requests. Wait a minute before trying again.")
+            LessonFailure.Busy -> t("अभी AI उपलब्ध नहीं है। थोड़ी देर बाद फिर कोशिश करें।",
+                "The AI service is unavailable. Try again in a moment.")
+            LessonFailure.Unclear -> t("जवाब आपके कदमों से मेल नहीं खाया। फिर कोशिश करें।",
+                "We couldn’t verify the steps in the AI response. Try again.")
+        }
+        return Page.Problem(text, null, attempt)
     }
 
     private var cancelOpen: (() -> Unit)? = null

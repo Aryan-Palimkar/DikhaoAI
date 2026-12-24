@@ -14,10 +14,10 @@ object Ai {
     private val background = Executors.newCachedThreadPool()
     private val main = Handler(Looper.getMainLooper())
 
-    fun lesson(request: JSONObject, done: (JSONObject?) -> Unit) = post("lesson", request, 50_000, done)
+    fun lesson(request: JSONObject, done: (JSONObject?, Int) -> Unit) = post("lesson", request, 50_000, done)
     /** After a failed connection, answers "no AI" at once for a while, so she never waits for a server that is not there. */
     fun rescue(request: JSONObject, done: (JSONObject?) -> Unit) {
-        if (System.currentTimeMillis() < unreachableUntil) main.post { done(null) } else post("rescue", request, 12_000, done)
+        if (System.currentTimeMillis() < unreachableUntil) main.post { done(null) } else post("rescue", request, 12_000) { answer, _ -> done(answer) }
     }
 
     @Volatile private var unreachableUntil = 0L
@@ -32,8 +32,9 @@ object Ai {
         }.let { reached(it.isSuccess) }
     }
 
-    private fun post(job: String, body: JSONObject, waitMs: Int, done: (JSONObject?) -> Unit) = background.execute {
+    private fun post(job: String, body: JSONObject, waitMs: Int, done: (JSONObject?, Int) -> Unit) = background.execute {
         val started = System.currentTimeMillis()
+        var status = 0
         val answer = runCatching {
             val c = URL("${BuildConfig.SERVER}/api/$job").openConnection() as HttpURLConnection
             try {
@@ -41,10 +42,15 @@ object Ai {
                 c.connectTimeout = 4000; c.readTimeout = waitMs; c.doOutput = true
                 c.setRequestProperty("Content-Type", "application/json")
                 c.outputStream.use { it.write(body.toString().toByteArray()) }
-                if (c.responseCode == 200) JSONObject(c.inputStream.bufferedReader().readText()) else { c.errorStream?.use { it.readBytes() }; null }
+                status = c.responseCode
+                if (status == 200) c.inputStream.bufferedReader().use { JSONObject(it.readText()) }
+                else {
+                    c.errorStream?.close()
+                    null
+                }
             } catch (e: java.io.IOException) { c.disconnect(); throw e }
         }.onSuccess { reached(true) }.onFailure { reached(false); Log.w("DIKHAO", "$job failed: ${it.javaClass.simpleName}") }.getOrNull()
-        Log.i("DIKHAO", "$job ${answer?.let { it.optString("status") + it.optString("what") } ?: "none"} in ${System.currentTimeMillis() - started}ms")
-        main.post { done(answer) }
+        Log.i("DIKHAO", "$job HTTP $status in ${System.currentTimeMillis() - started}ms")
+        main.post { done(answer, status) }
     }.let {}
 }

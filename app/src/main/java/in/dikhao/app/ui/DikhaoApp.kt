@@ -10,7 +10,6 @@ import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.FastOutSlowInEasing
-import androidx.compose.animation.core.spring
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutHorizontally
@@ -20,7 +19,6 @@ import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Box
 import androidx.compose.runtime.SideEffect
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.semantics.contentDescription
@@ -69,6 +67,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.sizeIn
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
@@ -92,6 +91,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import `in`.dikhao.app.Dikhao
@@ -272,7 +272,9 @@ internal fun VoicePreview(language: String, message: String, label: String) {
             reader.say(message, language, preview = true) { state = it }
         }
     }, Modifier.heightIn(min = 48.dp)) {
-        Text(if (playing) words("आवाज़ रोकें", "Stop playing") else label, style = MaterialTheme.typography.bodyLarge)
+        Glyph(if (playing) Symbol.Close else Symbol.Sound, Teal, 19.dp)
+        Spacer(Modifier.width(8.dp))
+        Text(if (playing) words("आवाज़ रोकें", "Stop playing") else label, style = MaterialTheme.typography.titleMedium)
     }
     val help = when (state) {
         Voice.State.Preparing -> words("आवाज़ तैयार हो रही है…", "Getting the voice ready…")
@@ -375,8 +377,8 @@ private fun Message(page: Page.Message) = PageFrame(actions = { Main(t("ठी�
 private fun Access() {
     val context = LocalContext.current
     PageFrame(actions = { Main(t("सेटिंग खोलें", "Open settings")) { openAccess(context) } }) {
-        Mark(64.dp, draws = true)
-        Big(t("एक अनुमति चाहिए", "One permission is needed"))
+        RoundAction(Symbol.Back, t("वापस", "Back")) { Dikhao.cancel() }
+        Big(t("स्क्रीन की अनुमति", "Screen access"))
         Body(t("सही बटन दिखाने के लिए दिखाओ को स्क्रीन देखनी होती है। यह काम घर का कोई सदस्य एक बार कर दे।", "To point at the right button, Dikhao must see the screen. A family member can set this up once."))
         for ((n, line) in listOf(t("सूची में Dikhao चुनिए", "Choose Dikhao in the list"), t("Use Dikhao चालू कीजिए", "Turn on Use Dikhao"), t("Allow दबाइए", "Press Allow")).withIndex()) Numbered(n + 1, line)
         Panel {
@@ -389,9 +391,15 @@ private fun Access() {
 
 @Composable
 private fun Numbered(n: Int, text: String, note: String? = null) = Row(verticalAlignment = Alignment.Top) {
-    Text("$n", Modifier.clip(CircleShape).background(Mint).size(38.dp).padding(top = 4.dp), style = MaterialTheme.typography.titleLarge, color = Teal, textAlign = TextAlign.Center)
-    Spacer(Modifier.width(14.dp))
-    Column(Modifier.weight(1f).padding(top = 3.dp)) { Body(text); if (note != null) Text(note, style = MaterialTheme.typography.bodyMedium, color = Quiet) }
+    Box(Modifier.background(Mint, CircleShape).sizeIn(minWidth = 30.dp, minHeight = 30.dp).padding(4.dp),
+        contentAlignment = Alignment.Center) {
+        Text("$n", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold, color = Teal)
+    }
+    Spacer(Modifier.width(12.dp))
+    Column(Modifier.weight(1f).padding(top = 3.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+        Body(text)
+        if (!note.isNullOrBlank()) Text(note, style = MaterialTheme.typography.bodyMedium, color = Quiet)
+    }
 }
 
 @Composable
@@ -456,7 +464,8 @@ private fun Consent(page: Page.Consent) {
     }) {
         AppIcon(page.app)
         Big(t("पाठ बनाएँ?", "Make a lesson?"))
-        Text(t("वीडियो नहीं बना। दिखाओ ने सिर्फ़ ${page.presses} काम याद रखे: कौन सा बटन, किस क्रम में।", "No video was made. Dikhao noted only the ${page.presses} things you did: which button, in what order."), style = MaterialTheme.typography.titleLarge, color = Teal)
+        Text(t("वीडियो नहीं बना। दिखाओ ने ${page.presses} काम और उनका क्रम याद रखा।",
+            "Dikhao noted ${page.presses} actions in order. No video was recorded."), style = MaterialTheme.typography.titleMedium, color = Teal)
         Body(t("बटन के नाम, दबाने का क्रम और स्क्रीन के कुछ शब्द Google Gemini को भेजे जाएँगे। पहले जाँच लें कि इसमें कोई निजी बात नहीं है।",
             "Dikhao will send button names, actions and short screen labels to Google Gemini. Check for private details before you send."))
         Panel {
@@ -476,9 +485,9 @@ private fun Consent(page: Page.Consent) {
 
 @Composable
 private fun Thinking(opening: Boolean = false) = PageFrame(actions = { Second(t("रद्द करें", "Cancel")) { Dikhao.cancel() } }) {
-    Spacer(Modifier.size(80.dp))
+    Spacer(Modifier.size(48.dp))
     Column(Modifier.fillMaxWidth(), Arrangement.spacedBy(28.dp), Alignment.CenterHorizontally) {
-        Mark(140.dp, works = true)
+        Mark(78.dp, works = true)
         val message = if (opening) t("पाठ जाँच रही हूँ…", "Checking the shared lesson…")
             else t("समझ रही हूँ कि आपने क्या किया…", "Working out what you did…")
         Text(message, style = MaterialTheme.typography.headlineMedium, textAlign = TextAlign.Center)
@@ -519,6 +528,22 @@ private fun HowItLearned(noticed: List<Noticed>) {
 }
 
 @Composable
+private fun LessonSteps(lesson: Lesson, review: Page.Review? = null) {
+    val language = Dikhao.language
+    Choices {
+        lesson.steps.forEachIndexed { i, step ->
+            if (i > 0) Between()
+            val evidence = if (review?.sent != null && review.noticed.isEmpty()) review.sources.getOrNull(i) else null
+            val note = if (review == null) null else listOfNotNull(step.why.inLanguage(language), evidence)
+                .filter { it.isNotBlank() }.joinToString("\n")
+            Box(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 12.dp)) {
+                Numbered(i + 1, step.say.inLanguage(language), note)
+            }
+        }
+    }
+}
+
+@Composable
 private fun Review(page: Page.Review) {
     var details by rememberSaveable { mutableStateOf(false) }
     val lesson = page.lesson
@@ -527,14 +552,18 @@ private fun Review(page: Page.Review) {
         Main(t("सही है, पाठ रखें", "Looks right, keep it")) { Dikhao.save(lesson); Dikhao.page = Page.Ready(lesson) }
         if (page.sent != null) Second(t("फिर से दिखाएँ", "Show it again")) { Dikhao.teach(lesson.app) } else Second(t("नहीं चाहिए", "No thanks")) { Dikhao.cancel() }
     }) {
-        Text(if (page.sent != null) t("AI ने यह समझा", "This is what the AI understood") else t("किसी ने यह पाठ भेजा है", "Someone sent you this lesson"), style = MaterialTheme.typography.bodyLarge, color = Teal)
-        Row(verticalAlignment = Alignment.CenterVertically) { AppIcon(lesson.app); Spacer(Modifier.width(14.dp)); Text(lesson.goal.inLanguage(language), style = MaterialTheme.typography.headlineMedium) }
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            AppIcon(lesson.app, 36.dp)
+            Column(Modifier.weight(1f)) {
+                Text(if (page.sent != null) t("AI का बनाया पाठ जाँचें", "Review AI lesson") else t("भेजा हुआ पाठ जाँचें", "Review shared lesson"),
+                    style = MaterialTheme.typography.titleMedium, color = Teal)
+                Text("${lesson.appName}  ·  ${stepsLabel(lesson)}", style = MaterialTheme.typography.bodyMedium, color = Quiet)
+            }
+        }
+        Big(lesson.goal.inLanguage(language))
         OnlyFor(lesson)
         VoicePreview(language, lesson.steps.joinToString("  ") { it.say.inLanguage(language) }, t("कदम सुनिए", "Listen to the steps"))
-        lesson.steps.forEachIndexed { i, s ->
-            val evidence = if (page.sent != null && page.noticed.isEmpty()) page.sources.getOrNull(i) else null
-            Numbered(i + 1, s.say.inLanguage(language), listOfNotNull(s.why.inLanguage(language), evidence).joinToString("\n"))
-        }
+        LessonSteps(lesson, page)
         if (page.noticed.isNotEmpty()) HowItLearned(page.noticed)
         else if (lesson.leftOut.isNotEmpty()) Panel {
             Text(t("यह पाठ में नहीं रखा", "Left out of the lesson"), style = MaterialTheme.typography.titleLarge)
@@ -553,11 +582,19 @@ private fun Review(page: Page.Review) {
 @Composable
 private fun Problem(page: Page.Problem) = PageFrame(actions = {
     if (page.app != null) Main(t("फिर से दिखाएँ", "Show it again")) { Dikhao.teach(page.app) } else Main(t("फिर कोशिश करें", "Try again")) { Dikhao.askAgain() }
-    Second(t("अभी नहीं", "Not now")) { Dikhao.cancel() }
+    Second(if (page.app == null) t("रिकॉर्डिंग मिटाएँ", "Discard recording") else t("अभी नहीं", "Not now")) { Dikhao.cancel() }
 }) {
-    Spacer(Modifier.size(24.dp)); Mark(72.dp, draws = true)
-    Big(if (page.app != null) t("एक बात पूछनी है", "One question") else t("थोड़ी दिक्कत है", "Something is in the way"))
+    Box(Modifier.size(48.dp).background(Mint, CircleShape), contentAlignment = Alignment.Center) { Glyph(Symbol.Info, Teal) }
+    Big(if (page.app != null) t("फिर से दिखाइए", "Show the task again") else t("पाठ नहीं बन पाया", "Couldn’t create the lesson"))
     Body(page.text)
+    if (page.app == null) {
+        Panel {
+            Text(t("कोशिश ${page.attempt}", "Attempt ${page.attempt}"), style = MaterialTheme.typography.titleMedium,
+                modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
+            Body(t("फिर कोशिश करने पर यही रिकॉर्डिंग भेजी जाएगी। वापस जाने पर यह मिट जाएगी।",
+                "Try again resends these same steps. Going back discards them."), Quiet)
+        }
+    }
 }
 
 @Composable
@@ -582,31 +619,22 @@ private fun Ready(lesson: Lesson) {
         Second(t("खुद करके देखें", "Try it alone")) { Dikhao.practise(lesson, alone = true) }
     }) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            AppIcon(lesson.app, 56.dp)
-            Spacer(Modifier.width(14.dp))
-            Text(lesson.appName, Modifier.weight(1f), style = MaterialTheme.typography.titleLarge)
+            RoundAction(Symbol.Back, t("वापस", "Back")) { Dikhao.cancel() }
+            Spacer(Modifier.width(8.dp))
+            AppIcon(lesson.app, 30.dp)
+            Spacer(Modifier.width(8.dp))
+            Text(lesson.appName, Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
             TextButton({ Dikhao.choose(t("en", "hi")) }) { Body(t("English", "हिन्दी"), Teal) }
         }
-        if (sample) Body(t("नमूना पाठ  •  ऑफ़लाइन", "Sample lesson  •  Offline"), Teal)
+        if (sample) Text(t("नमूना पाठ  •  ऑफ़लाइन", "Sample lesson  •  Offline"), style = MaterialTheme.typography.titleMedium, color = Teal)
         Big(lesson.goal.inLanguage(Dikhao.language))
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(7.dp)) {
-            var lit by remember(lesson.id) { mutableStateOf(0) }
-            LaunchedEffect(lesson.id) { delay(250); while (lit < lesson.steps.size) { lit++; delay(110) } }
-            lesson.steps.take(9).forEachIndexed { i, _ ->
-                val s by animateFloatAsState(if (i < lit) 1f else 0.3f, spring(dampingRatio = 0.5f, stiffness = 500f), label = "dot")
-                Spacer(Modifier.size(11.dp).graphicsLayer { scaleX = s; scaleY = s }.clip(CircleShape).background(Marigold))
-            }
-            Text(t("${lesson.steps.size} कदम", "${lesson.steps.size} steps"), Modifier.padding(start = 5.dp), style = MaterialTheme.typography.bodyMedium, color = Quiet)
-        }
-        VoicePreview(Dikhao.language, lesson.goal.inLanguage(Dikhao.language),
-            t("काम का नाम सुनिए", "Hear the goal"))
-        Panel {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-                Mark(50.dp)
-                Text(t("गोले के अंदर दबाइए।", "Tap inside the circle."), style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f))
-            }
-            Text(t("Ⅱ से रोकें और ✕ से बाहर आएँ। बटन खिसका भी सकते हैं।", "Pause with Ⅱ or exit with ✕. Drag the controls to move them."), style = MaterialTheme.typography.bodyMedium, color = Quiet)
-        }
+        Text(stepsLabel(lesson), style = MaterialTheme.typography.bodyMedium, color = Quiet)
+        LessonSteps(lesson)
+        VoicePreview(Dikhao.language, lesson.steps.joinToString("  ") { it.say.inLanguage(Dikhao.language) },
+            t("कदम सुनिए", "Listen to the steps"))
+        Text(t("गोले के अंदर दबाएँ। Ⅱ से रोकें, ✕ से बाहर आएँ। बटन खिसका भी सकते हैं।",
+            "Tap inside the circle. Drag the controls to move them, tap Ⅱ to pause or × to exit."),
+            style = MaterialTheme.typography.bodyMedium, color = Quiet)
         if (sample) Body(t("इस अभ्यास से घड़ी में असली टाइमर चलेगा। अभ्यास के बाद उसे बंद कर दीजिए।", "This starts a real timer in Clock. Stop it after practice."), Quiet)
         OnlyFor(lesson)
         if (!sample) {
