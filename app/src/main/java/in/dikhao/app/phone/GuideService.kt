@@ -126,11 +126,11 @@ class GuideService : AccessibilityService() {
                 overlay.show(text)
                 speak(t("काम पूरा होने पर सही का निशान दबाइए।", "Show the task, then press the tick to finish."))
                 handler.postDelayed({ if (session === s && !paused) overlay.clear() }, 4500)
-                overlay.buttons(listOf(Overlay.Button("✓", t("पूरा हुआ", "Finished"), Overlay.TEAL) { finishTeaching() }, pause, stop))
+                overlay.buttons(listOf(Overlay.Button("✓", t("पूरा हुआ", "Finished"), Overlay.TEAL, label = t("पूरा", "Done")) { finishTeaching() }, pause, stop))
             }
             is Learning -> {
                 overlay.buttons(listOfNotNull(
-                    Overlay.Button("?", t("मदद", "Help"), Overlay.TEAL) { help() }.takeIf { s.alone },
+                    Overlay.Button("?", t("मदद", "Help"), Overlay.TEAL, label = t("मदद", "Help")) { help() }.takeIf { s.alone },
                     Overlay.Button("↻", t("फिर से सुनें", "Say it again")) {
                         val repeat = said.ifBlank { s.lesson.goal.inLanguage(Dikhao.language) }
                         voice.say(repeat, Dikhao.language, preview = true) { state ->
