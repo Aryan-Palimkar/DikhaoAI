@@ -388,6 +388,102 @@ class OtherPhoneTest {
     }
 }
 
+class OnePersonTest {
+    private var now = 10_000L
+    private fun row(name: String, on: Boolean = false) = Control(name, role = Role.ITEM, on = on, forAi = "[private]")
+    private fun chats(vararg names: String, scroll: Boolean = true) = Screen("w", "Chats", names.map { row(it) } + listOf(b("New chat"), b("Camera")), canScroll = scroll, height = 2000)
+    private fun chat(name: String, vararg more: Control) = Screen("w", name, listOf(b("Back"), Control(name, forAi = "[private]"), Control("Attach", top = 1850, bottom = 1950), Control("Voice message", top = 1850, bottom = 1950)) + more, words = listOf(Word(name, 100, 160)), height = 2000, titleForAi = "")
+    private val send = Control("Send", top = 1850, bottom = 1950)
+    private val menu = Screen("w", "", listOf(b("Document"), b("Gallery"), b("Location"), b("Close")), height = 2000)
+    private val photos = Screen("w", "", listOf(row("Photo taken 1 May"), row("Photo taken 2 May"), row("Photo taken 3 May"), b("Albums"), b("Cancel")), height = 2000)
+    private fun preview(vararg chip: String) = Screen("w", "", listOf(b("Crop"), b("Draw"), b("Add text"), send), words = chip.map { Word(it, 1860, 1940) }, height = 2000)
+
+    private fun taught(): Lesson {
+        val r = Recorder("w", "WhatsApp")
+        fun tap(name: String, s: Screen) = r.onTap(Target.of(s.controls.first { it.label == name }, s))
+        val c = chats("Ramesh", "Sunita"); r.onScreen(c, 0); tap("Sunita", c); r.onScreen(chat("Sunita"), 2000)
+        tap("Attach", chat("Sunita")); r.onScreen(menu, 4000); tap("Gallery", menu); r.onScreen(photos, 6000)
+        tap("Photo taken 2 May", photos); r.onScreen(preview("Sunita"), 8000); tap("Send", preview("Sunita")); r.onScreen(chat("Sunita", b("Forward")), 10_000)
+        val sent = r.request(listOf("hi"))
+        assertFalse("the name never leaves the phone", "Sunita" in sent.toString())
+        assertEquals(listOf("person", "", "", "own", ""), sent.getJSONArray("events").objects().filter { it.getString("kind") == "tap" }.map { it.optString("choice") })
+        val a = JSONObject().put("status", "ready").put("goal", JSONObject(say("g"))).put("success", JSONObject(say("s"))).put("ignored", org.json.JSONArray())
+            .put("steps", org.json.JSONArray(listOf("E2", "E4", "E6", "E8", "E10").map { JSONObject().put("say", JSONObject(say("step $it"))).put("why", JSONObject(say("y"))).put("events", org.json.JSONArray(listOf(it))) }))
+        return (r.lessonFrom(a, "id") as Recorder.Draft.Ready).lesson
+    }
+    private fun Guide.at(s: Screen, wait: Long = 500): Cue { now += wait; look(s, now); now += wait; return look(s, now) }
+    private fun Guide.press(name: String, s: Screen) = onTap(Target.of(s.controls.first { it.label == name }, s), now)
+    private fun toPreview(g: Guide) {
+        val c = chats("Asha", "Sunita"); g.at(c); g.press("Sunita", c); g.at(chat("Sunita")); g.press("Attach", chat("Sunita"))
+        g.at(menu); g.press("Gallery", menu)
+        assertEquals("she picks her own", Cue.Say("step E8"), g.at(photos)); g.press("Photo taken 3 May", photos)
+    }
+
+    @Test fun sendsToThatPersonOnly() {
+        val lesson = taught()
+        assertEquals("Sunita", lesson.person); assertEquals(lesson, Lesson.fromJson(lesson.toJson()))
+        assertNull("cannot be sent to another phone", Shared.write(lesson, "messages"))
+        val g = Guide(lesson, "en"); val c = chats("Asha", "Sunita")
+        val first = g.at(c) as Cue.Point; assertEquals("Sunita", first.control.label); assertEquals("Choose 'Sunita'.", first.say)
+        toPreview(g)
+        assertEquals("Send", (g.at(preview("Sunita")) as Cue.Point).control.label); assertTrue(g.covered(preview("Sunita")).isEmpty())
+        g.press("Send", preview("Sunita")); assertEquals(Cue.Done, g.at(chat("Sunita", b("Forward"))))
+    }
+
+    @Test fun coversSendInTheWrongChat() {
+        val g = Guide(taught(), "en"); val c = chats("Asha", "Sunita"); g.at(c); g.press("Asha", c)
+        val wrong = chat("Asha", send)
+        val cue = g.at(wrong) as Cue.Say; assertTrue(cue.goBack); assertTrue("This is not 'Sunita'" in cue.say)
+        assertEquals(listOf(send), g.covered(wrong))
+        assertEquals("Sunita", (g.at(c) as Cue.Point).control.label)
+    }
+
+    @Test fun coversSendWhenSomeoneElseIsAddedToo() {
+        val g = Guide(taught(), "en"); toPreview(g)
+        for (chip in listOf("Sunita, Ramesh", "Sunita and 2 others")) { assertEquals(chip, listOf(send), g.covered(preview(chip))); assertTrue("Someone else is chosen" in (g.at(preview(chip)) as Cue.Say).say) }
+        val two = Screen("w", "Send to", listOf(row("Sunita", on = true), row("Ramesh", on = true), send), height = 2000)
+        assertEquals(listOf(send), g.covered(two))
+        assertTrue(g.covered(two.copy(controls = listOf(row("Sunita", on = true), row("Ramesh"), send))).isEmpty())
+    }
+
+    @Test fun aMessageThatMentionsTheNameProvesNothing() {
+        val g = Guide(taught(), "en"); val c = chats("Asha", "Sunita"); g.at(c); g.press("Asha", c)
+        val wrong = chat("Asha", row("Sunita"), send).copy(texts = listOf("Sunita", "Is Sunita home?"))
+        g.look(wrong, now); assertEquals(listOf(send), g.covered(wrong))
+    }
+
+    @Test fun trustsTheRightChatOnScreensWithoutTheNameUntilSheStrays() {
+        val g = Guide(taught(), "en"); toPreview(g)
+        val bare = preview()
+        val cue = g.at(bare) as Cue.Point; assertEquals("Send", cue.control.label); assertTrue("First check that it is for 'Sunita'" in cue.say)
+        g.press("Crop", bare); g.look(bare, now); assertEquals(listOf(send), g.covered(bare))
+    }
+
+    @Test fun worksInAppsThatReportNoPresses() {
+        val r = Recorder("w", "Messages")
+        r.onScreen(chats("Meena", "Sunita", "Asha"), 0); r.onScreen(chat("Sunita"), 3000)
+        val first = r.request(listOf("hi")).getJSONArray("events").getJSONObject(1)
+        assertEquals("tap", first.getString("kind")); assertEquals("person", first.getString("choice"))
+
+        val g = Guide(taught(), "en"); val c = chats("Asha", "Sunita"); g.at(c)
+        val wrong = chat("Asha", send)
+        assertTrue("This is not 'Sunita'" in (g.at(wrong, 700) as Cue.Say).say); assertEquals(listOf(send), g.covered(wrong))
+        g.at(c); g.at(chat("Sunita")); assertTrue(g.covered(chat("Sunita", send)).isEmpty())
+        g.at(wrong); assertEquals("another chat after the right one", listOf(send), g.covered(wrong))
+        g.at(chat("Sunita")); g.at(c); g.at(preview()); assertEquals("been back at the list", listOf(send), g.covered(preview()))
+    }
+
+    @Test fun twoPeopleWithTheSameNameNeedAHuman() {
+        val cue = Guide(taught(), "en").at(chats("Sunita", "Sunita", "Asha")) as Cue.Say
+        assertTrue("more than one" in cue.say)
+    }
+
+    @Test fun findsThePersonFurtherDownWithoutTheAi() {
+        val cue = Guide(taught(), "en").at(chats("Asha", "Meena", "Lata")) as Cue.Say
+        assertTrue(cue.scroll && "Look for 'Sunita'" in cue.say)
+    }
+}
+
 class RecorderTest {
     private fun record() = Recorder("c", "Contacts").apply {
         onScreen(people(), 0); onTap(t("Create contact")); onScreen(form(), 1000)

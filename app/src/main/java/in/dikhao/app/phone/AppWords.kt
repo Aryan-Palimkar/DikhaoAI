@@ -10,19 +10,32 @@ import java.util.Locale
 
 /** Reads the fixed on-screen words out of an installed app. Takes a moment, so call it away from the main thread. */
 object AppWords {
-    fun of(context: Context, app: String): Vocabulary {
+    /** Android's own photo and file choosers, which open on top of apps. */
+    val CHOOSERS = setOf(
+        "com.google.android.documentsui", "com.android.documentsui", "com.google.android.providers.media.module", "com.android.providers.media.module",
+        "com.google.android.photopicker", "com.android.photopicker", "com.android.intentresolver",
+    )
+
+    /** Calls [ready] at once with the words in the phone's language, and again when the rest are in. */
+    fun load(context: Context, app: String, ready: (Vocabulary) -> Unit) {
         val started = System.currentTimeMillis()
         val words = HashSet<String>()
-        // An app can be set to another language than the phone, so read its Hindi and English words as well.
-        for (language in listOf(null, "hi", "en")) runCatching {
-            val here = context.createPackageContext(app, 0)
+        fun add(from: String, language: String?) = runCatching {
+            val here = context.createPackageContext(from, 0)
             val there = if (language == null) here else here.createConfigurationContext(Configuration(here.resources.configuration).apply { setLocale(Locale.forLanguageTag("$language-IN")) })
             collect(there.resources, 0x7f, words)
         }
-        val own = words.size
+        fun tell(step: String) {
+            if (BuildConfig.DEBUG) Log.i("DIKHAO", "$app: ${words.size} fixed words, $step after ${System.currentTimeMillis() - started}ms")
+            ready(Vocabulary(words))
+        }
         runCatching { collect(Resources.getSystem(), 0x01, words) }
-        if (BuildConfig.DEBUG) Log.i("DIKHAO", "$app has $own fixed words, read in ${System.currentTimeMillis() - started}ms")
-        return Vocabulary(words)
+        add(app, null)
+        tell("first")
+        // An app can be set to another language than the phone.
+        for (language in listOf("hi", "en")) add(app, language)
+        for (chooser in CHOOSERS) add(chooser, null)
+        tell("all")
     }
 
     private fun collect(from: Resources, pack: Int, into: MutableSet<String>) {

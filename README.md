@@ -16,6 +16,8 @@ Show me once. Let me try. Help me when I get stuck.
 
 **Teach on one phone, learn on another.** A lesson can be sent as a file. On a phone with other button names or another language, the AI matches each step to that phone's own buttons once, and the phone remembers them.
 
+**Send to one person only.** A lesson such as "send a photo to Sunita" is tied to that name. Dikhao covers the send button in any other chat, or if someone else is chosen too. The learner picks their own photo.
+
 The learner makes every tap. Dikhao never taps for them.
 
 ## Where the AI is
@@ -39,6 +41,7 @@ Following the taught path, finding buttons, drawing the circle and speaking are 
 | Hindi and English app | Hindi tried on the emulator, English on the real phone |
 | Lesson sent to a phone in another language | Works on the emulator: contact and alarm taught in English, then done in the Hindi versions of the apps |
 | A real phone | Works on a OnePlus Nord CE6 (Android 16) with OnePlus's own Clock: taught, practised with a wrong turn, finished |
+| Send a photo to one person | Works in our own sample chat app: a wrong chat and a second person were both blocked. Not yet tried in WhatsApp. |
 | Samsung, Xiaomi and other brands, a phone set to Hindi, WhatsApp | Not tested |
 | Hosted AI server and public demo | Not built |
 
@@ -61,6 +64,8 @@ Needs Java 17+, Node 22+, the Android SDK (platform 36, build tools 36.0.0) and 
    ./gradlew testDebugUnitTest assembleDebug
    adb install -r app/build/outputs/apk/debug/app-debug.apk
    ```
+
+`sample/` is a pretend chat app with made-up people, for testing and demos: `./gradlew :sample:installDebug`.
 
 `npm test` checks the server rules. `npm run eval` scores the AI on made-up demonstrations and screens, using your key.
 

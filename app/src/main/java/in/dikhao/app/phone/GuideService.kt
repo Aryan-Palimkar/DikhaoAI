@@ -7,6 +7,8 @@ import android.os.Looper
 import android.os.SystemClock
 import android.util.Log
 import android.view.accessibility.AccessibilityEvent
+import android.view.accessibility.AccessibilityNodeInfo
+import android.view.accessibility.AccessibilityWindowInfo
 import `in`.dikhao.app.BuildConfig
 import `in`.dikhao.app.Dikhao
 import `in`.dikhao.app.Dikhao.t
@@ -81,7 +83,7 @@ class GuideService : AccessibilityService() {
     private fun begin(new: Session) {
         end()
         session = new
-        thread { val words = AppWords.of(this, new.app); handler.post { if (session === new) reader.words = words } }
+        thread { AppWords.load(this, new.app) { words -> handler.post { if (session === new) reader.words = words } } }
         packageManager.getLaunchIntentForPackage(new.app)?.let { startActivity(it.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)) }
         lookIn(400)
     }
@@ -109,7 +111,7 @@ class GuideService : AccessibilityService() {
     override fun onAccessibilityEvent(event: AccessibilityEvent) {
         val s = session ?: return
         val from = event.packageName?.toString() ?: return
-        if (from == s.app || from in DIALOGS) when (event.eventType) {
+        if (from == s.app || from in DIALOGS || from in AppWords.CHOOSERS) when (event.eventType) {
             AccessibilityEvent.TYPE_VIEW_CLICKED -> reader.target(event, screen)?.let { target ->
                 val secret = reader.isSecretKey(target, screen)
                 note(if (secret) "tap on a number" else "tap ${target.forAi} ${target.role}")
@@ -140,9 +142,9 @@ class GuideService : AccessibilityService() {
         lookIn(450)
         val root = rootInActiveWindow ?: return unreadable(s)
         val app = root.packageName?.toString().orEmpty()
-        if (app == packageName && root.window?.type == android.view.accessibility.AccessibilityWindowInfo.TYPE_ACCESSIBILITY_OVERLAY) return
-        if (app != s.app && app !in DIALOGS) return away(s, app)
-        val now = reader.read(root)
+        if (app == packageName && root.window?.type == AccessibilityWindowInfo.TYPE_ACCESSIBILITY_OVERLAY) return
+        if (app != s.app && app !in DIALOGS && app !in AppWords.CHOOSERS) return away(s, app)
+        val now = reader.read(root, floatingOver(root))
         if (now.controls.isEmpty() && app in DIALOGS) return unreadable(s)
         awaySince = null; hiddenSince = null
         if (reader.sawPassword || Private.isBlocked(app)) {
@@ -166,10 +168,19 @@ class GuideService : AccessibilityService() {
         overlay.show(text); speak(text)
     }
 
+    /** Windows of the same app above the one in use. Anything below it may be covered, so it is left out. */
+    private fun floatingOver(root: AccessibilityNodeInfo): List<AccessibilityNodeInfo> {
+        val all = windows
+        val layer = all.firstOrNull { it.id == root.windowId }?.layer ?: return emptyList()
+        return all.filter { it.type == AccessibilityWindowInfo.TYPE_APPLICATION && it.layer > layer }.mapNotNull { it.root }.filter { it.packageName == root.packageName }
+    }
+
     private fun guide(s: Learning, now: Screen) {
         val clock = SystemClock.elapsedRealtime()
         val language = Dikhao.language
-        when (val cue = s.guide.look(now, clock)) {
+        val cue = s.guide.look(now, clock)
+        overlay.cover(s.guide.covered(now), t("अभी मत भेजिए", "Do not send yet")) { val why = s.guide.notFor(); overlay.show(why, backHint = true); voice.say(why, language) }
+        when (cue) {
             is Cue.Point -> {
                 if (cue.step != s.step) { s.step = cue.step; s.waitingSince = clock }
                 val quiet = s.alone && cue.step != null && s.helpFor != cue.step
@@ -237,7 +248,7 @@ class GuideService : AccessibilityService() {
         val since = awaySince ?: clock.also { awaySince = it }
         // The app is still opening.
         if (screen == null && clock - since < 8000) return
-        overlay.clear()
+        overlay.clear(); overlay.uncover()
         if (clock - since > 180_000) return end()
         if (s is Learning && clock - since > 2500 && app in launchers) {
             val text = t("अभ्यास रुका है। वापस ${s.lesson.appName} खोलिए।", "Paused. Open ${s.lesson.appName} again to continue.")

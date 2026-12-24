@@ -10,6 +10,7 @@ import `in`.dikhao.app.core.Role
 import `in`.dikhao.app.core.Screen
 import `in`.dikhao.app.core.Target
 import `in`.dikhao.app.core.Vocabulary
+import `in`.dikhao.app.core.Word
 
 /** Turns Android's view of an app into a simple [Screen], removing private text on the way. */
 class ScreenReader(private val screenHeight: Int) {
@@ -21,16 +22,19 @@ class ScreenReader(private val screenHeight: Int) {
 
     fun forget() { typed.clear(); box = null; words = null }
 
-    fun read(root: AccessibilityNodeInfo): Screen {
+    /** [above] holds parts of the same app that float over [root], such as a tray of photos. */
+    fun read(root: AccessibilityNodeInfo, above: List<AccessibilityNodeInfo> = emptyList()): Screen {
         sawPassword = false
         val app = root.packageName?.toString().orEmpty()
         val nodes = Walk()
         nodes.visit(root, null)
+        above.forEach { nodes.visit(it, null) }
         val title = nodes.texts.filter { it.second.bottom < screenHeight * 0.25 }.minByOrNull { it.second.top }?.first ?: ""
         return Screen(
-            app, clean(title), nodes.controls.map { c -> clean(c.label).let { c.copy(label = it, forAi = if (c.role == Role.KEY) it else safe(it, app)) } },
+            app, clean(title), nodes.controls.map { c -> c.copy(label = c.label.replace(SPACES, " ").trim().take(60), forAi = clean(c.label).let { if (c.role == Role.KEY) it else safe(it, app) }) },
             nodes.texts.map { clean(it.first) }.filter { it.isNotEmpty() && it != title }.distinct(), nodes.scrolls,
             safe(clean(title), app), nodes.texts.map { safe(clean(it.first), app) }.filter { it.isNotEmpty() && it != Vocabulary.HIDDEN }.distinct(),
+            nodes.words, screenHeight,
         )
     }
 
@@ -49,9 +53,10 @@ class ScreenReader(private val screenHeight: Int) {
             }
             if (c != null) return Target.of(c, before)
         }
-        val label = clean(own ?: node?.let(::label).orEmpty()).ifEmpty { Target.NO_NAME }
+        val raw = own ?: node?.let(::label).orEmpty()
+        val label = raw.replace(SPACES, " ").trim().take(60).ifEmpty { Target.NO_NAME }
         before?.controls?.singleOrNull { it.label == label }?.let { return Target.of(it, before) }
-        return Target(label, node?.let(::shortId).orEmpty(), if (node != null && isField(node)) Role.FIELD else Role.BUTTON, forAi = safe(label, event.packageName?.toString().orEmpty()))
+        return Target(label, node?.let(::shortId).orEmpty(), if (node != null && isField(node)) Role.FIELD else Role.BUTTON, forAi = safe(clean(raw).ifEmpty { Target.NO_NAME }, event.packageName?.toString().orEmpty()))
     }
 
     /** In a personal app, number buttons are how a phone number or PIN is typed. Which ones were pressed must never be kept. */
@@ -74,9 +79,10 @@ class ScreenReader(private val screenHeight: Int) {
     private inner class Walk {
         val controls = ArrayList<Control>()
         val texts = ArrayList<Pair<String, Rect>>()
+        val words = ArrayList<Word>()
         var scrolls = false
 
-        fun visit(node: AccessibilityNodeInfo, inControl: Control?) {
+        fun visit(node: AccessibilityNodeInfo, inControl: Control?, inList: Boolean = false) {
             if (!node.isVisibleToUser) return
             val r = Rect().also { node.getBoundsInScreen(it) }
             if (r.isEmpty) return
@@ -85,6 +91,7 @@ class ScreenReader(private val screenHeight: Int) {
             if (node.isScrollable && r.height() > screenHeight / 3) scrolls = true
 
             val field = isField(node)
+            if (!inList && !list && !field) node.text?.toString()?.trim()?.takeIf { it.isNotEmpty() && it.length <= 80 }?.let { words += Word(it, r.top, r.bottom) }
             var here = inControl
             val tab = isTab(node)
             if (node.isEnabled && (node.isClickable || field || node.isCheckable || tab)) {
@@ -101,7 +108,7 @@ class ScreenReader(private val screenHeight: Int) {
                             tab -> Role.TAB
                             node.isCheckable -> Role.SWITCH
                             name.length <= 2 && name.all(Char::isDigit) || DIAL_KEY.matches(name) || "digit" in id || id.endsWith("setup_delete") -> Role.KEY
-                            list || node.collectionItemInfo != null -> Role.ITEM
+                            list || inList || node.collectionItemInfo != null -> Role.ITEM
                             else -> Role.BUTTON
                         },
                         r.left, r.top, r.right, r.bottom, node.isSelected || node.isChecked, filled,
@@ -113,7 +120,7 @@ class ScreenReader(private val screenHeight: Int) {
             } else if (here == null) {
                 (node.text ?: node.contentDescription)?.toString()?.takeIf { it.isNotBlank() }?.let { texts += it to r }
             }
-            for (i in 0 until node.childCount) node.getChild(i)?.let { visit(it, here) }
+            for (i in 0 until node.childCount) node.getChild(i)?.let { visit(it, here, inList || list) }
         }
     }
 
@@ -133,12 +140,17 @@ class ScreenReader(private val screenHeight: Int) {
             // Never use what was typed as a field's name.
             return (node.hintText ?: node.contentDescription ?: node.text.takeIf { node.isShowingHintText })?.toString().orEmpty()
         }
-        fun first(n: AccessibilityNodeInfo, depth: Int): String? {
-            (n.contentDescription ?: n.text)?.toString()?.takeIf { it.isNotBlank() }?.let { return it }
-            if (depth < 4) for (i in 0 until n.childCount) n.getChild(i)?.let { c -> first(c, depth + 1)?.let { return it } }
+        (node.contentDescription ?: node.text)?.toString()?.takeIf { it.isNotBlank() }?.let { return it }
+        // Prefer words over the description of a picture: in a list of people, the name is the text and the photo comes first.
+        fun first(n: AccessibilityNodeInfo, depth: Int, words: Boolean): String? {
+            for (i in 0 until n.childCount) {
+                val c = n.getChild(i) ?: continue
+                (if (words) c.text else c.contentDescription)?.toString()?.takeIf { it.isNotBlank() }?.let { return it }
+                if (depth < 4) first(c, depth + 1, words)?.let { return it }
+            }
             return null
         }
-        return first(node, 0).orEmpty()
+        return (first(node, 0, words = true) ?: first(node, 0, words = false)).orEmpty()
     }
 
     private fun showsText(node: AccessibilityNodeInfo, depth: Int): Boolean =
@@ -147,6 +159,7 @@ class ScreenReader(private val screenHeight: Int) {
     private fun shortId(node: AccessibilityNodeInfo) = node.viewIdResourceName?.substringAfter('/').orEmpty()
 
     private companion object {
+        val SPACES = Regex("\\s+")
         val STATE = Regex("^(Selected|Checked|चुना गया|चयनित)[,.:]?\\s*(?=.)", RegexOption.IGNORE_CASE)
         /** Such as "5,JKL" on a dial pad. */
         val DIAL_KEY = Regex("[0-9*#](,[A-Z +]*)?")

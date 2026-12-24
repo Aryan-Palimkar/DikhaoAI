@@ -16,6 +16,8 @@ data class Control(
     val forAi: String = label,
 )
 
+data class Word(val text: String, val top: Int, val bottom: Int)
+
 /** What is on the phone right now, with private text already removed. */
 data class Screen(
     val app: String,
@@ -25,15 +27,41 @@ data class Screen(
     val canScroll: Boolean = false,
     val titleForAi: String = title,
     val textsForAi: List<String> = texts,
+    /** Words outside any list, with where they are. Used to see whose chat this is. Never leaves the phone. */
+    val words: List<Word> = emptyList(),
+    val height: Int = 0,
 ) {
     /** Changes when the person reaches a different screen, but not when a clock ticks. */
     val shape: String get() = steady(titleForAi) + controls.joinToString("|") { it.id + (if (it.role == Role.KEY) it.label else steady(it.forAi)) + it.on }
+
+    val sendButtons: List<Control> get() = controls.filter { it.role != Role.ITEM && SEND.containsMatchIn(it.label) }
+
+    /**
+     * Whether something sent from here goes to [name] and to nobody else. True or false when the screen says so, null when it does not.
+     * Looks only at the heading, beside the send button, at ticked names and at small questions, never at messages.
+     */
+    fun isOnlyFor(name: String): Boolean? {
+        val ticked = controls.filter { it.role == Role.ITEM && it.on }
+        if (ticked.isNotEmpty()) return ticked.size == 1 && same(ticked[0].label, name)
+        val send = sendButtons.map { (it.top + it.bottom) / 2 }
+        val near = words.filter { w -> w.bottom <= height * 0.2 || send.any { kotlin.math.abs(it - (w.top + w.bottom) / 2) <= height * 0.08 } }
+        if (near.any { w -> !same(w.text, name) && holds(w.text, name) && MORE.containsMatchIn(w.text) }) return false
+        if (near.any { same(it.text, name) }) return true
+        if (controls.size in 1..4) texts.firstOrNull { holds(it, name) && '?' in it }?.let { return !MORE.containsMatchIn(it) }
+        return null
+    }
+    private fun same(a: String, b: String) = a.trim().equals(b.trim(), ignoreCase = true)
+    private fun holds(text: String, name: String) = Regex("(^|[^\\p{L}\\p{N}])" + Regex.escape(name.trim()) + "($|[^\\p{L}\\p{N}])", RegexOption.IGNORE_CASE).containsMatchIn(text)
 
     val labels: Set<String> get() = controls.map { it.forAi }.toSet()
     val chosen: Set<String> get() = controls.filter { it.on }.map { it.forAi }.toSet()
 
     private fun steady(text: String) = text.replace(NUMBERS, "#")
-    private companion object { val NUMBERS = Regex("\\d+") }
+    private companion object {
+        val NUMBERS = Regex("\\d+")
+        val SEND = Regex("\\bsend\\b|भेज|पाठव", RegexOption.IGNORE_CASE)
+        val MORE = Regex(",|&|\\+|\\band\\b|\\bothers?\\b|और|अन्य", RegexOption.IGNORE_CASE)
+    }
 }
 
 /** How alike two sets of buttons are, from 0 to 1. */

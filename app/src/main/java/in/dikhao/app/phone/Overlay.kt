@@ -45,13 +45,36 @@ class Overlay(private val service: AccessibilityService) {
 
     fun clear() { picture?.let(windows::removeView); picture = null }
 
+    private val shields = ArrayList<Pair<Control, View>>()
+
+    /** Covers buttons that must not be pressed yet. A press lands on the cover, which explains why. */
+    fun cover(controls: List<Control>, name: String, pressed: () -> Unit) {
+        fun at(c: Control) = listOf(c.left, c.top, c.right, c.bottom)
+        if (shields.map { at(it.first) } == controls.map(::at)) return
+        uncover()
+        for (c in controls) {
+            val v = TextView(service).apply {
+                text = "✋"; textSize = 20f; gravity = Gravity.CENTER; contentDescription = name
+                background = GradientDrawable().apply { cornerRadius = 28 * dp; setColor(AMBER); setStroke((2 * dp).toInt(), Color.WHITE) }
+                setOnClickListener { pressed() }
+            }
+            val place = window(maxOf(c.right - c.left, (48 * dp).toInt()), maxOf(c.bottom - c.top, (48 * dp).toInt()), 0).apply {
+                gravity = Gravity.TOP or Gravity.LEFT
+                x = (c.left + c.right) / 2 - width / 2; y = (c.top + c.bottom) / 2 - height / 2
+            }
+            windows.addView(v, place); shields += c to v
+        }
+    }
+
+    fun uncover() { shields.forEach { windows.removeView(it.second) }; shields.clear() }
+
     /** A circle must not stay behind when its button has gone. */
     fun dropIfGone(controls: List<Control>) {
         val t = picture?.target ?: return
         if (controls.none { it.label == t.label && it.left == t.left && it.top == t.top }) clear()
     }
 
-    fun hide() { clear(); bar?.let(windows::removeView); bar = null; barNames = emptyList() }
+    fun hide() { clear(); uncover(); bar?.let(windows::removeView); bar = null; barNames = emptyList() }
 
     fun buttons(list: List<Button>) {
         if (bar != null && barNames == list.map { it.name }) return

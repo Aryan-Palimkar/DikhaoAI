@@ -6,7 +6,12 @@ package `in`.dikhao.app.core
  */
 class Vocabulary(strings: Collection<String>) {
     private val fixed = HashSet<String>()
-    private val templates = ArrayList<Regex>()
+    /** The longest fixed part of each template, checked first because an app can have tens of thousands of them. */
+    private class Template(val part: String, val text: String) {
+        val regex by lazy(LazyThreadSafetyMode.NONE) { Regex(text.split(HOLE).joinToString("(.+?)") { Regex.escape(it) }, RegexOption.IGNORE_CASE) }
+    }
+    private val templates = ArrayList<Template>()
+    private val known = HashMap<String, String>()
 
     init {
         for (s in strings) {
@@ -15,15 +20,23 @@ class Vocabulary(strings: Collection<String>) {
             if (!HOLE.containsMatchIn(text)) fixed += text.lowercase()
             // A template needs a real word of its own, or "%s %s" would let everything through.
             else if (HOLE.replace(text, " ").split(' ').any { w -> w.count(Char::isLetter) >= 3 })
-                templates += Regex(text.split(HOLE).joinToString("(.+?)") { Regex.escape(it) }, RegexOption.IGNORE_CASE)
+                templates += Template(text.split(HOLE).maxBy { it.length }.trim().lowercase(), text)
         }
     }
 
+    /** Called from one thread only. The same words come up on every look, so answers are kept. */
     fun safe(text: String): String {
         val t = tidy(text)
+        if (known.size > 2000) known.clear()
+        return known.getOrPut(t) { decide(t) }
+    }
+
+    private fun decide(t: String): String {
+        val low = t.lowercase()
         if (t.isEmpty() || t.lowercase() in fixed) return t
         for (r in templates) {
-            val m = r.matchEntire(t) ?: continue
+            if (r.part !in low) continue
+            val m = r.regex.matchEntire(t) ?: continue
             var out = t
             for (g in m.groups.drop(1).reversed()) if (g != null && g.value.lowercase() !in fixed) out = out.replaceRange(g.range, HIDDEN)
             return out

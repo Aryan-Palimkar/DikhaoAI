@@ -1,0 +1,28 @@
+<resources>
+    <string name="app_name">Sample Chat</string>
+    <string name="chats">Chats</string>
+    <string name="new_chat">New chat</string>
+    <string name="search">Search</string>
+    <string name="back">Back</string>
+    <string name="call">Voice call</string>
+    <string name="attach">Attach</string>
+    <string name="message">Message</string>
+    <string name="send">Send</string>
+    <string name="document">Document</string>
+    <string name="gallery">Gallery</string>
+    <string name="location">Location</string>
+    <string name="recent">Recent</string>
+    <string name="caption">Add a caption</string>
+    <string name="crop">Crop</string>
+    <string name="add_people">Add more people</string>
+    <string name="send_to">Send to</string>
+    <string name="done">Done</string>
+    <string name="photo_from">Photo from %1$s</string>
+    <string name="sent_photo">Photo sent</string>
+    <color name="bar">#00665D</color>
+    <style name="Theme.Sample" parent="android:Theme.Material.Light.NoActionBar">
+        <item name="android:colorAccent">#00665D</item>
+        <item name="android:statusBarColor">#00665D</item>
+        <item name="android:windowOptOutEdgeToEdgeEnforcement">true</item>
+    </style>
+</resources>

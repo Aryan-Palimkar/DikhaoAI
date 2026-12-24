@@ -89,6 +89,7 @@ class Guide(
         }
         asking = null
         val here = path.getOrNull(at) ?: return
+        if (here.action.any && (target.role == Role.ITEM || Vocabulary.HIDDEN in target.forAi)) { done += at; astray = false; forward(); return }
         if (here.action.target.sameAs(target)) {
             astray = false
             if (!here.action.types) forward()
@@ -106,6 +107,69 @@ class Guide(
     }
 
     fun look(screen: Screen, now: Long): Cue {
+        lesson.person?.let { name ->
+            val only = screen.isOnlyFor(name)
+            othersToo = only == false
+            val personStep = path.indexOfFirst { it.action.target.label == name }
+            when {
+                only == true -> { rightPerson = at >= personStep; tapsOff = false; theirChat = screen.labels }
+                // Someone else too, or back at the list, or in a chat that looks the same but has another heading.
+                only == false || at <= personStep || people?.let { alike(it, screen.labels) >= 0.5 } == true || theirChat?.let { alike(it, screen.labels) >= 0.6 } == true -> rightPerson = false
+            }
+        }
+        val cue = next(screen, now)
+        // Never lead her to a send button unless it is certain who it goes to.
+        if (cue is Cue.Point && cue.control in covered(screen)) return Cue.Say(notFor())
+        // The name is not on this page, but nothing has changed since it was. Ask her to look as well.
+        if (cue is Cue.Point && lesson.person != null && cue.control in screen.sendButtons && screen.isOnlyFor(lesson.person!!) == null)
+            return cue.copy(say = cue.say + if (language == "hi") " पहले देख लीजिए कि यह '${lesson.person}' के लिए है।" else " First check that it is for '${lesson.person}'.")
+        return cue
+    }
+
+    private var othersToo = false
+    private var rightPerson = false
+    private var theirChat: Set<String>? = null
+    /** She pressed something the lesson does not have since that person was last seen, so it could be somebody else by now. */
+    private var tapsOff = false
+
+    /** Send buttons to cover, because this may not go to the right person, or not only to them. */
+    fun covered(screen: Screen): List<Control> {
+        val name = lesson.person ?: return emptyList()
+        val sure = screen.isOnlyFor(name) ?: (rightPerson && !tapsOff)
+        return if (sure) emptyList() else screen.sendButtons
+    }
+
+    fun notFor(): String = lesson.person.orEmpty().let {
+        if (othersToo) return if (language == "hi") "रुकिए। '$it' के साथ कोई और भी चुना गया है। पहले उसे हटाइए, फिर भेजिए।" else "Wait. Someone else is chosen along with '$it'. Take them out first, then send."
+        return if (language == "hi") "रुकिए। यह सिर्फ़ '$it' को जाएगा, ऐसा मुझे नहीं दिख रहा। अभी मत भेजिए। एक बार पीछे जाइए।" else "Wait. I cannot see that this goes only to '$it'. Do not send it yet. Go back once." }
+
+    /** Choosing the one person. The AI cannot help with a name it never sees, so all of this happens here. Null when she is somewhere else entirely. */
+    private fun choosePerson(name: String, screen: Screen, now: Long): Cue? {
+        val rows = screen.controls.filter { it.role == Role.ITEM && Vocabulary.HIDDEN in it.forAi }
+        val found = screen.controls.filter { it.label.equals(name, ignoreCase = true) && Vocabulary.HIDDEN in it.forAi }
+        if (found.none { it.role == Role.ITEM } && screen.isOnlyFor(name) == true) { done += at; forward(); astray = false; return next(screen, now) }
+        if (people == null && rows.isNotEmpty() && !(astray && lastRole == Role.ITEM)) people = screen.labels
+        val onList = people?.let { alike(it, screen.labels) >= 0.5 } == true
+        return when {
+            found.size > 1 -> Cue.Say(if (language == "hi") "'$name' नाम के एक से ज़्यादा लोग हैं। सही कौन है, घर में किसी से पूछ लीजिए।" else "There is more than one '$name'. Ask someone at home which one is right.")
+            found.size == 1 -> { astray = false; missingSince = null; rescuesInARow = 0; home = screen; homeStep = at; leftHome = false; Cue.Point(found[0], lesson.steps[path[at].step].say.inLanguage(language), path[at].step) }
+            people != null && !onList && !(astray && lastRole == Role.ITEM) && now - steadySince < STEADY -> Cue.Wait
+            people != null && !onList -> Cue.Say(if (language == "hi") "यह '$name' नहीं है। एक बार पीछे जाइए।" else "This is not '$name'. Go back once.", goBack = true)
+            onList && screen.canScroll -> Cue.Say(if (language == "hi") "सूची में '$name' को ढूँढिए। उँगली से ऊपर खिसकाइए।" else "Look for '$name' in the list. Slide up with your finger.", scroll = true)
+            else -> null
+        }
+    }
+    private var people: Set<String>? = null
+
+    /** She picks her own photo or file. Nothing is circled, because the teacher's choice is not hers. */
+    private fun chooseOwn(screen: Screen, now: Long): Cue {
+        val next = path.getOrNull(at + 1)?.action?.target
+        if (homeStep == at && next?.find(screen) != null && alike(home!!.labels, screen.labels) < 0.8) { done += at; forward(); return next(screen, now) }
+        if (homeStep != at && now - steadySince >= SETTLE) { home = screen; homeStep = at }
+        return Cue.Say(lesson.steps[path[at].step].say.inLanguage(language))
+    }
+
+    private fun next(screen: Screen, now: Long): Cue {
         if (finished) return Cue.Done
         // Checked before anything else, because a tip or a list can cover the result a moment later.
         if (at >= path.size && didMost && looksFinished(screen)) { finish(screen); return Cue.Done }
@@ -137,6 +201,10 @@ class Guide(
             }
         }
         if (asking != null || now - movedAt < SETTLE) return Cue.Wait
+        path.getOrNull(at)?.action?.let { a ->
+            if (a.any && !astray) return chooseOwn(screen, now)
+            if (!a.any && !a.types && lesson.person != null && a.target.label == lesson.person && Vocabulary.HIDDEN in a.target.forAi) choosePerson(a.target.label, screen, now)?.let { return it }
+        }
         // The teacher was on another tab here. That is certain, so there is nothing to ask the AI.
         val step = path.getOrNull(at)?.action
         val tab = step?.tab
@@ -146,8 +214,11 @@ class Guide(
         }
         if (astray) return if (isHome(screen) && lastRole != Role.KEY) Cue.Wait else askAi(screen, now)
 
+        val before = at
         while (at < path.size) {
             val action = path[at].action
+            // Choosing a person or her own photo has its own rules, above.
+            if (at != before && (action.any || Vocabulary.HIDDEN in action.target.forAi)) return next(screen, now)
             if (pressedUnseen(action, screen)) { done += at; forward(); continue }
             val control = action.target.find(screen) ?: break
             val done = if (action.types) (control.filled || control.role != Role.FIELD && typedAt != null) && now - (typedAt ?: 0) > TYPING_PAUSE else control.role == Role.TAB && control.on
@@ -177,7 +248,7 @@ class Guide(
         // A welcome screen that the teacher saw may never come again. Before anything is done, start from the first taught button in view.
         if (!lesson.borrowed && done.isEmpty() && place.step == 0 && missingFor(now) >= STEADY) {
             val later = (at + 1..path.lastIndex).firstOrNull { path[it].action.target.role != Role.TAB && path[it].action.target.find(screen) != null }
-            if (later != null) { at = later; missingSince = null; return look(screen, now) }
+            if (later != null) { at = later; missingSince = null; return next(screen, now) }
         }
         // Another taught button is here, so this is the right screen and the one she needs is further down.
         val rightScreen = !lesson.borrowed && path.any { it !== place && it.action.target.role != Role.TAB && it.action.target.find(screen) != null }
@@ -196,6 +267,8 @@ class Guide(
     private fun pressedUnseen(action: Action, screen: Screen): Boolean {
         val before = home?.takeIf { homeStep == at }?.labels ?: return false
         if (action.types || screen.controls.size < 3) return false
+        // Every chat looks the same with the names hidden, so a likeness proves nothing about who it is.
+        if (Vocabulary.HIDDEN in action.target.forAi) return false
         // On a phone the lesson was not taught on, there is no such screen to compare with yet. If everything around the button
         // changed and it was not scrolling, she pressed it: choosing "5" on a clock face brings up the minutes.
         if (action.after.isEmpty()) return fromElsewhere && at in matched && !screen.canScroll && home?.canScroll == false && alike(before, screen.labels) < 0.6 && action.target.find(screen) != null
@@ -347,6 +420,7 @@ class Guide(
     private fun leavePath() {
         if (!astray) wrongTurns++
         astray = true
+        tapsOff = true
     }
 
     /** Asks as soon as the screen has stopped changing. A slow phone gets longer to load. */
@@ -360,7 +434,7 @@ class Guide(
         if (++rescuesInARow > 6) return Cue.Lost
         val (known, target) = recall(screen, loose = false) ?: return Cue.AskAi
         use(known, target, screen, screen, known.getString("say"))
-        return if (wayBack == null) Cue.AskAi else look(screen, now)
+        return if (wayBack == null) Cue.AskAi else next(screen, now)
     }
 
     private val place get() = "$language $at $didMost "

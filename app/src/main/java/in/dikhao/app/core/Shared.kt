@@ -14,12 +14,12 @@ object Shared {
     /** Null when a step points at one person or chat. That name is private, and means nothing on another phone. */
     fun write(lesson: Lesson, kind: String): String? {
         val actions = lesson.steps.flatMap { it.actions }
-        if (actions.any { Vocabulary.HIDDEN in it.target.forAi || it.target.forAi == Target.NO_NAME }) return null
+        if (lesson.person != null || actions.any { !it.any && Vocabulary.HIDDEN in it.target.forAi || !it.any && it.target.forAi == Target.NO_NAME }) return null
         return JSONObject().put("dikhao", 1).put("kind", kind).put("app", lesson.app).put("appName", lesson.appName)
             .put("goal", JSONObject(lesson.goal)).put("success", JSONObject(lesson.success))
             .put("steps", JSONArray(lesson.steps.flatMap { s ->
                 // One button per step, so each can be matched to the other phone by itself.
-                s.actions.map { a -> JSONObject().put("say", JSONObject(s.say)).put("why", JSONObject(s.why)).put("types", a.types).put("label", a.target.forAi).put("role", a.target.role.name).put("symbol", a.target.symbol) }
+                s.actions.map { a -> JSONObject().put("say", JSONObject(s.say)).put("why", JSONObject(s.why)).put("types", a.types).put("any", a.any).put("label", if (a.any) "own choice" else a.target.forAi).put("role", a.target.role.name).put("symbol", a.target.symbol) }
             })).toString()
     }
 
@@ -39,7 +39,7 @@ object Shared {
             steps.map { s ->
                 val label = plain(s.getString("label"), 60)
                 if (label.isEmpty() || DANGEROUS.containsMatchIn(label)) return null
-                Step(said(s.getJSONObject("say")), said(s.getJSONObject("why")), listOf(Action(s.getBoolean("types"), Target(label, "", Role.valueOf(s.getString("role")), symbol = s.optBoolean("symbol")))))
+                Step(said(s.getJSONObject("say")), said(s.getJSONObject("why")), listOf(Action(s.getBoolean("types"), Target(label, "", Role.valueOf(s.getString("role")), symbol = s.optBoolean("symbol")), any = s.optBoolean("any"))))
             },
             emptyList(), emptySet(), borrowed = true,
         )

@@ -207,7 +207,7 @@ private fun ChooseApp() {
     val context = LocalContext.current
     val apps = remember {
         val pm = context.packageManager
-        val first = listOf("contacts", "deskclock", "clock", "settings", "whatsapp", "camera", "dialer")
+        val first = listOf("whatsapp", "contacts", "deskclock", "clock", "settings", "camera", "dialer", "messaging", "photos")
         pm.queryIntentActivities(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER), 0)
             .map { it.activityInfo.packageName to it.loadLabel(pm).toString() }.distinctBy { it.first }
             .filter { it.first != context.packageName && !Private.isBlocked(it.first) }
@@ -233,6 +233,14 @@ private fun Thinking() = PageFrame(actions = { Second(t("रद्द करे�
 }
 
 @Composable
+private fun OnlyFor(lesson: Lesson) {
+    if (lesson.person != null) Panel {
+        Text(t("सिर्फ़ ${lesson.person} के लिए", "Only for ${lesson.person}"), style = MaterialTheme.typography.titleLarge)
+        Text(t("किसी और की चैट हो या एक से ज़्यादा लोग चुने हों, तो दिखाओ भेजने वाला बटन ढक देगा। यह नाम AI को नहीं जाता।", "If it is someone else's chat, or more than one person is chosen, Dikhao covers the send button. The name is not sent to the AI."), style = MaterialTheme.typography.bodyMedium)
+    }
+}
+
+@Composable
 private fun Review(page: Page.Review) {
     var details by remember { mutableStateOf(false) }
     val lesson = page.lesson
@@ -243,6 +251,7 @@ private fun Review(page: Page.Review) {
     }) {
         Text(if (page.sent != null) t("AI ने यह समझा", "This is what the AI understood") else t("किसी ने यह पाठ भेजा है", "Someone sent you this lesson"), style = MaterialTheme.typography.bodyLarge, color = Teal)
         Row(verticalAlignment = Alignment.CenterVertically) { AppIcon(lesson.app); Spacer(Modifier.width(14.dp)); Text(lesson.goal.inLanguage(language), style = MaterialTheme.typography.headlineMedium) }
+        OnlyFor(lesson)
         lesson.steps.forEachIndexed { i, s -> Numbered(i + 1, s.say.inLanguage(language), s.why.inLanguage(language)) }
         if (lesson.leftOut.isNotEmpty()) Panel {
             Text(t("यह पाठ में नहीं रखा", "Left out of the lesson"), style = MaterialTheme.typography.titleLarge)
@@ -278,8 +287,9 @@ private fun Ready(lesson: Lesson) {
         Spacer(Modifier.size(12.dp)); AppIcon(lesson.app, 84.dp)
         Big(lesson.goal.inLanguage(Dikhao.language))
         Body(t("मैं ${lesson.appName} खोलूँगी। जहाँ गोला दिखे, वहाँ दबाइए। कुछ और खुल जाए तो घबराइए मत, मैं रास्ता बता दूँगी।", "I will open ${lesson.appName}. Press where you see the circle. If something else opens, don't worry, I will show you the way back."), Quiet)
+        OnlyFor(lesson)
         val context = LocalContext.current
-        TextButton({ Dikhao.send(lesson, context) }) { Text(t("दूसरे फ़ोन पर भेजें", "Send to another phone"), style = MaterialTheme.typography.bodyLarge) }
+        if (lesson.person == null) TextButton({ Dikhao.send(lesson, context) }) { Text(t("दूसरे फ़ोन पर भेजें", "Send to another phone"), style = MaterialTheme.typography.bodyLarge) }
         TextButton({ if (asking) Dikhao.delete(lesson) else asking = true }) { Text(if (asking) t("पक्का हटाएँ? फिर से दबाइए", "Sure? Press again to delete") else t("यह पाठ हटाएँ", "Delete this lesson"), style = MaterialTheme.typography.bodyMedium, color = Quiet) }
     }
 }

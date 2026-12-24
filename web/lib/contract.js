@@ -29,7 +29,7 @@ export function cleanLessonRequest(body) {
   const events = body.events.map((e, i) => {
     const id = `E${i + 1}`
     need(e?.id === id, `event ${i + 1} must have id ${id}`)
-    if (e.kind === 'tap') return { id, kind: 'tap', label: cleanText(e.label) || '[no name]', role: role(e.role), ...(e.symbol === true && { symbol: true }) }
+    if (e.kind === 'tap') return { id, kind: 'tap', label: cleanText(e.label) || '[no name]', role: role(e.role), ...(e.symbol === true && { symbol: true }), ...(['person', 'own'].includes(e.choice) && { choice: e.choice }) }
     if (e.kind === 'type') return { id, kind: 'type', field: cleanText(e.label) || '[no name]' }
     if (e.kind === 'missed') return { id, kind: 'missed' }
     if (e.kind === 'screen') {
