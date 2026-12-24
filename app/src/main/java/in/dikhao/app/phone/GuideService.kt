@@ -39,6 +39,7 @@ class GuideService : AccessibilityService() {
         val guide = Guide(lesson, Dikhao.language, ways)
         val hints = PracticeHints(alone)
         var introUntil = 0L
+        var warnedUntil = 0L
         var repeatAt = 0L
     }
 
@@ -352,9 +353,12 @@ class GuideService : AccessibilityService() {
         overlay.cover(blocked, t("अभी मत भेजिए", "Do not send yet")) {
             val why = s.guide.notFor()
             s.hints.request()
+            s.warnedUntil = SystemClock.elapsedRealtime() + 5000
             overlay.show(why, backHint = true)
             voice.say(why, language)
         }
+        // Long enough to read why Send is covered. It ends as soon as nothing is covered any more.
+        if (blocked.isNotEmpty() && clock < s.warnedUntil && cue != Cue.Done) return
         if (cue is Cue.Point || cue is Cue.Say || cue == Cue.Scroll) {
             val safety = blocked.isNotEmpty() || (s.lesson.person != null && cue is Cue.Say)
             val lost = cue is Cue.Point && cue.step == null || cue is Cue.Say && cue.goBack
