@@ -61,6 +61,7 @@ const NO_CHOICE = `
 
 No button on this screen is a safe way back, so "control" is 0. If a question or pop-up covers the task, use what=popup and do=go_back: say in simple words what it is telling them, then ask them to go back once and carry on. Do not name any button.`
 
+const SEED = 7
 const API = 'https://generativelanguage.googleapis.com/v1beta/interactions'
 export class AiUnavailable extends Error {}
 
@@ -71,7 +72,8 @@ async function ask({ model, system, input, schema, thinking, key, signal }) {
     headers: { 'content-type': 'application/json', 'x-goog-api-key': key, 'api-revision': '2026-05-20' },
     body: JSON.stringify({
       model, input, store: false, system_instruction: system,
-      generation_config: { thinking_level: thinking },
+      // The seed is fixed, so that the same recording gives the same lesson again. Google does not promise it, but it held in every try.
+      generation_config: { thinking_level: thinking, seed: SEED },
       response_format: { type: 'text', mime_type: 'application/json', schema },
     }),
   })
@@ -134,7 +136,8 @@ export function makeLesson(body, options = {}) {
   const { certain, possible } = detours(data.events)
   if (certain.length) seen.slips = certain
   if (possible.length) seen.returned_to_same_screen = possible
-  return checked({ data: seen, tidy: (d) => tidyLesson(d, data.events), system: LESSON, schema: lessonSchema(locales), check: (d) => lessonProblems(d, data.events, locales), thinking: 'medium', models: [...MODELS, ...MODELS.slice(0, 2)], patienceMs: 4000, timeoutMs: 45000, ...options })
+  // Another model may see the task differently, so it is asked only when the first one refuses or is very slow.
+  return checked({ data: seen, tidy: (d) => tidyLesson(d, data.events), system: LESSON, schema: lessonSchema(locales), check: (d) => lessonProblems(d, data.events, locales), thinking: 'medium', models: [...MODELS, ...MODELS.slice(0, 2)], patienceMs: 12000, timeoutMs: 45000, ...options })
 }
 
 export function rescue(body, options = {}) {
