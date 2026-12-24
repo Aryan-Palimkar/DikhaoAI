@@ -17,8 +17,8 @@ android {
         targetSdk = 36
         versionCode = 2
         versionName = "0.2"
-        // The AI server. 10.0.2.2 is this computer, as seen from the emulator.
-        buildConfigField("String", "SERVER", "\"${local.getProperty("dikhao.server") ?: "http://10.0.2.2:3000"}\"")
+        // The AI server: from local.properties, else the hosted one in gradle.properties, else this computer as seen from the emulator.
+        buildConfigField("String", "SERVER", "\"${local.getProperty("dikhao.server") ?: providers.gradleProperty("dikhao.server").orNull?.takeIf { it.isNotBlank() } ?: "http://10.0.2.2:3000"}\"")
     }
     // A physical phone reaches the Mac via adb reverse, without exposing a LAN port.
     if (providers.gradleProperty("dikhao.usb").orNull == "true") {

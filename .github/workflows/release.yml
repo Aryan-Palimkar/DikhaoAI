@@ -1,0 +1,40 @@
+# Builds the app and offers it under Releases. Run it by pushing a tag such as v0.3, or by hand from the Actions page.
+name: Release
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: 21 }
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - name: Test the server rules
+        run: cd web && npm test
+      - name: Test and build the apps
+        run: |
+          echo "sdk.dir=$ANDROID_HOME" > local.properties
+          chmod +x gradlew
+          ./gradlew testDebugUnitTest assembleDebug --console=plain
+          mkdir out
+          cp app/build/outputs/apk/debug/app-debug.apk out/dikhao.apk
+          cp sample/build/outputs/apk/debug/sample-debug.apk out/sample-chat.apk
+          (cd out && sha256sum *.apk > checksums.txt)
+      - uses: actions/upload-artifact@v4
+        with: { name: apk, path: out }
+      - name: Publish
+        if: startsWith(github.ref, 'refs/tags/')
+        env: { GH_TOKEN: "${{ github.token }}" }
+        run: |
+          gh release create "$GITHUB_REF_NAME" out/* --title "Dikhao $GITHUB_REF_NAME" --notes "**dikhao.apk** is the app, for Android 8 and newer. **sample-chat.apk** is a pretend chat app with made-up people, for safe practice.
+
+          1. Open the APK and allow installing. If an older copy is on the phone, remove it first.
+          2. Turn on Dikhao under Settings > Accessibility. If it is greyed out: App info > menu > Allow restricted settings.
+          3. Practise with made-up names and numbers."

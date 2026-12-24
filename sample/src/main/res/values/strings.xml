@@ -19,6 +19,10 @@
     <string name="done">Done</string>
     <string name="photo_from">Photo from %1$s</string>
     <string name="sent_photo">Photo sent</string>
+    <string name="keep_in_chat">Keep in chat</string>
+    <string name="allow_replay">Allow replay</string>
+    <string name="view_once">View once</string>
+    <string name="sent_once">View once photo</string>
     <color name="bar">#00665D</color>
     <style name="Theme.Sample" parent="android:Theme.Material.Light.NoActionBar">
         <item name="android:colorAccent">#00665D</item>

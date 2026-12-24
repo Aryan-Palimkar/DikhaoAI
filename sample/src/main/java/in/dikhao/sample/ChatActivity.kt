@@ -24,12 +24,17 @@ class ChatActivity : ComponentActivity() {
     private val people = listOf("Meena", "Asha", "Ramesh", "Sunita", "Farida", "Joseph", "Kavita", "Lata", "Imran", "Nisha", "Omar", "Sunita Rao", "Deepa", "Gopal", "Harish", "Pooja")
     private val photos = listOf("1 May" to "#00665D", "2 May" to "#FFA000", "3 May" to "#7A4E00", "4 May" to "#3F51B5", "5 May" to "#AD1457", "6 May" to "#558B2F")
     private val messages = people.associateWith { mutableListOf("Hello") }.toMutableMap()
+    /** How long a photo stays. Pressing the button goes round, and the choice is kept only for this photo. */
+    private var stays = 0
+    private val stay = listOf(R.string.keep_in_chat, R.string.allow_replay, R.string.view_once)
     private var goBack: () -> Unit = {}
     private val dp get() = resources.displayMetrics.density
     private fun px(n: Int) = (n * dp).toInt()
 
     override fun onCreate(state: Bundle?) {
         super.onCreate(state)
+        // Someone has sent her such a photo before, so a chat that shows one proves nothing.
+        messages.getValue("Sunita") += getString(R.string.sent_once)
         onBackPressedDispatcher.addCallback(this) { goBack() }
         chats()
     }
@@ -115,7 +120,7 @@ class ChatActivity : ComponentActivity() {
         addView(GridView(context).apply {
             numColumns = 3; verticalSpacing = px(4); horizontalSpacing = px(4)
             adapter = rows(photos.size) { i -> View(context).apply { contentDescription = getString(R.string.photo_from, photos[i].first); setBackgroundColor(Color.parseColor(photos[i].second)); layoutParams = android.widget.AbsListView.LayoutParams(-1, px(130)) } }
-            setOnItemClickListener { _, _, i, _ -> preview(name, i, listOf(name)) }
+            setOnItemClickListener { _, _, i, _ -> stays = 0; preview(name, i, listOf(name)) }
         }, LinearLayout.LayoutParams(-1, 0, 1f))
     }
 
@@ -127,8 +132,9 @@ class ChatActivity : ComponentActivity() {
             gravity = Gravity.CENTER_VERTICAL; setPadding(px(12), px(8), px(12), px(8))
             addView(words(to.joinToString(", ")).apply { background = GradientDrawable().apply { setColor(0xFFE1EFEB.toInt()); cornerRadius = 20 * dp } })
             addView(View(context), LinearLayout.LayoutParams(0, 1, 1f))
+            addView(icon("${stays + 1}", stay[stays]) { stays = (stays + 1) % stay.size; preview(from, photo, to) }, px(52), px(52))
             addView(icon("+", R.string.add_people) { more(from, photo, to.toSet()) }, px(52), px(52))
-            addView(icon("➤", R.string.send) { for (p in to) messages.getValue(p) += getString(R.string.sent_photo); chat(from) }, px(60), px(60))
+            addView(icon("➤", R.string.send) { for (p in to) messages.getValue(p) += getString(if (stays == 2) R.string.sent_once else R.string.sent_photo); chat(from) }, px(60), px(60))
         })
     }
 
