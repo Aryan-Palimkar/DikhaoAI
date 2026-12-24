@@ -19,7 +19,7 @@ async function lesson(c) {
 async function save(c) {
   const { want, name, ...body } = c
   const r = await rescue({ v: 1, locale: 'hi', ...body })
-  const target = r.do === 'go_back' ? 'BACK' : r.do === 'nothing' ? 'NOTHING' : c.screen.controls[r.control - 1].label
+  const target = r.do === 'scroll' ? 'SCROLL' : r.do === 'go_back' ? 'BACK' : r.do === 'nothing' ? 'NOTHING' : c.screen.controls[r.control - 1].label
   const bad = []
   if (!want.what.includes(r.what)) bad.push(`what ${r.what}`)
   if (want.tap.length ? !want.tap.includes(target) : target !== 'NOTHING') bad.push(`pointed at ${target}`)

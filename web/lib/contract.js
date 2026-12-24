@@ -29,7 +29,7 @@ export function cleanLessonRequest(body) {
   const events = body.events.map((e, i) => {
     const id = `E${i + 1}`
     need(e?.id === id, `event ${i + 1} must have id ${id}`)
-    if (e.kind === 'tap') return { id, kind: 'tap', label: cleanText(e.label) || '[no name]', role: role(e.role) }
+    if (e.kind === 'tap') return { id, kind: 'tap', label: cleanText(e.label) || '[no name]', role: role(e.role), ...(e.symbol === true && { symbol: true }) }
     if (e.kind === 'type') return { id, kind: 'type', field: cleanText(e.label) || '[no name]' }
     if (e.kind === 'screen') return { id, kind: 'screen', title: cleanText(e.title), buttons: texts(e.buttons, 25), texts: texts(e.texts, 12) }
     throw new BadRequest(`${id} has an unknown kind`)
@@ -82,6 +82,29 @@ export function tidyLesson(draft, events) {
   return draft
 }
 
+const quoted = (say) => [...String(say).matchAll(/['‘"“]([^'’"”]+)['’"”]/g)].map((m) => m[1].trim().toLowerCase())
+
+/**
+ * Slips that can be proved without AI: a tab left for another tab, and tabs or keys that ended where they started,
+ * such as a number typed and erased. Other round trips are only pointed out, since a setting may have changed on the way.
+ */
+export function detours(events) {
+  const certain = new Set(), possible = new Set()
+  const look = (e) => JSON.stringify([e.title, e.buttons, e.texts])
+  const acts = events.filter((e) => e.kind !== 'screen')
+  acts.forEach((e, i) => { if (e.role === 'tab' && acts[i + 1]?.role === 'tab') certain.add(e.id) })
+  events.forEach((from, i) => {
+    if (from.kind !== 'screen') return
+    const back = events.findIndex((e, j) => j > i && e.kind === 'screen' && look(e) === look(from))
+    if (back < 0) return
+    const between = events.slice(i + 1, back)
+    const done = between.filter((e) => e.kind !== 'screen')
+    if (!between.some((e) => e.kind === 'screen') || done.some((e) => e.kind === 'type') || back > order(acts.at(-1)?.id) - 1) return
+    for (const e of done) (done.every((x) => x.role === 'tab' || x.role === 'key') ? certain : possible).add(e.id)
+  })
+  return { certain: [...certain], possible: [...possible].filter((id) => !certain.has(id)) }
+}
+
 const order = (id) => Number(String(id).slice(1))
 
 /** Reasons a lesson cannot be trusted. Empty means every step repeats something that really happened. */
@@ -106,9 +129,11 @@ export function lessonProblems(draft, events, locales) {
       if (!e) out.push(`step ${i + 1} uses ${id}, which did not happen`)
       else if (e.kind === 'screen') out.push(`step ${i + 1} uses ${id}, which is a screen and not an action`)
       else used.push(id)
+      if (e?.symbol) for (const l of locales) if (quoted(s.say?.[l]).includes(e.label.toLowerCase())) out.push(`step ${i + 1} quotes "${e.label}", which cannot be seen on its button; say what the button does`)
     }
   })
   if (used.some((id, i) => i && order(id) <= order(used[i - 1]))) out.push('steps repeat an action or are out of order')
+  for (const id of detours(events).certain) if (used.includes(id)) out.push(`${id} was undone or left straight away, so it belongs in ignored`)
   const skipped = new Set((draft.ignored ?? []).flatMap((x) => x.events))
   for (const id of skipped) if (!byId.has(id)) out.push(`ignored ${id} did not happen`)
   for (const e of events) {
@@ -138,6 +163,7 @@ export function cleanRescueRequest(body) {
     recent: texts(body.recent, 6),
     screen: {
       title: cleanText(s.title),
+      canScroll: s.canScroll === true,
       texts: texts(s.texts, 15),
       controls: s.controls.map((c, i) => ({
         n: i + 1,
@@ -145,6 +171,7 @@ export function cleanRescueRequest(body) {
         role: role(c?.role),
         ...(c?.on === true && { on: true }),
         ...(c?.filled === true && { filled: true }),
+        ...(c?.symbol === true && { symbol: true }),
         ...(risky(cleanText(c?.label)) && { avoid: true }),
       })),
     },
@@ -156,7 +183,7 @@ export const rescueSchema = (locale) => ({
   properties: {
     compare: { type: 'string', description: 'In English: the value and state the goal needs, then the value and state on this screen, and whether they match exactly, including the unit' },
     what: { type: 'string', enum: ['on_track', 'wrong_place', 'wrong_value', 'popup', 'finished', 'not_sure'] },
-    do: { type: 'string', enum: ['tap', 'type', 'go_back', 'nothing'] },
+    do: { type: 'string', enum: ['tap', 'type', 'scroll', 'go_back', 'nothing'] },
     control: { type: 'integer', description: 'The n of the control to tap or type in, or 0' },
     resume: { type: 'integer', description: 'The step number to continue from once this is done' },
     say: { type: 'string', description: `One or two short spoken sentences to the learner in ${LOCALES[locale]}` },
@@ -180,8 +207,12 @@ export function rescueProblems(answer, request) {
     if (!c) out.push('control is not on the screen')
     else {
       if (c.avoid) out.push(`"${c.label}" is risky and was not taught`)
+      const named = quoted(answer.say)
+      if (c.symbol && named.includes(c.label.toLowerCase())) out.push(`"${c.label}" cannot be seen on its button; say what the button does`)
+      if (named.length && !c.symbol && c.label !== '[no name]' && !named.includes(c.label.toLowerCase())) out.push(`say names "${named[0]}" but control is "${c.label}"`)
       if (answer.do === 'type' && c.role !== 'field') out.push('can only type in a field')
     }
-  } else if (answer?.control !== 0) out.push('control must be 0 when there is nothing to tap')
+  } else if (answer?.do === 'scroll' && !request.screen.canScroll) out.push('this screen does not scroll')
+  else if (answer?.control !== 0) out.push('control must be 0 when there is nothing to tap')
   return out
 }

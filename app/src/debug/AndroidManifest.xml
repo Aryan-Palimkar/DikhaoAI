@@ -1,0 +1,4 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <!-- Lets development builds reach the AI server running on this computer. -->
+    <application android:usesCleartextTraffic="true" />
+</manifest>

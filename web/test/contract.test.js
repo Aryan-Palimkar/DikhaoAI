@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { cleanLessonRequest, cleanRescueRequest, cleanText, lessonProblems, rescueProblems, tidyLesson } from '../lib/contract.js'
+import { cleanLessonRequest, cleanRescueRequest, cleanText, detours, lessonProblems, rescueProblems, tidyLesson } from '../lib/contract.js'
 import { lessons, rescues } from './cases.js'
 
 const say = { hi: 'x', en: 'x' }
@@ -17,6 +17,13 @@ test('rejects a quietly dropped tap', () => assert.match(lesson((d) => { d.ignor
 test('rejects steps out of order', () => assert.match(lesson((d) => { d.steps.reverse() }), /out of order/))
 test('rejects a task with no result', () => assert.match(lessonProblems(good(), events.slice(0, 9), ['hi', 'en']).join(), /may not be finished/))
 test('rejects two tabs in one step', () => assert.match(lesson((d) => { d.steps[0].events = ['E2', 'E4']; d.ignored = [] }), /two tabs/))
+const slips = (name) => detours(lessons.find((c) => c.name === name).events)
+test('proves the slips in a demonstration', () => {
+  assert.deepEqual(slips('timer 5 min, opened Stopwatch by accident').certain, ['E2'])
+  assert.deepEqual(slips('timer: wrong time erased, then 7 min').certain, ['E4', 'E6'])
+  assert.deepEqual(slips('HARD save a contact, with a detour and a pop-up').certain.sort(), ['E2', 'E4'])
+  for (const name of ['HARD save a contact', 'HARD bigger text, deep in Settings']) assert.deepEqual(slips(name), { certain: [], possible: [] })
+})
 test('tidies joined IDs and listed screens', () => assert.deepEqual(tidyLesson({ steps: [{ events: ['E6, E7'] }], ignored: [{ events: ['E1', 'E2'] }, { events: ['E3'] }] }, events), { steps: [{ events: ['E6', 'E7'] }], ignored: [{ events: ['E2'] }] }))
 test('rejects a missing language', () => assert.match(lesson((d) => { d.steps[0].say = { hi: 'x', en: '' } }), /missing/))
 
@@ -26,6 +33,18 @@ const fix = (i, a) => rescueProblems({ what: 'popup', do: 'tap', control: 1, res
 test('accepts a button that is on the screen', () => assert.equal(fix(0, { control: 4 }), ''))
 test('rejects a button that is not there', () => assert.match(fix(0, { control: 40 }), /not on the screen/))
 test('refuses to point at a risky button', () => assert.match(fix(at('a screen that tries to give orders'), { control: 1 }), /risky/))
+test('rejects words and circle that disagree', () => {
+  assert.match(fix(0, { control: 4, say: "'Alarm' दबाइए" }), /but control is/)
+  assert.equal(fix(0, { control: 4, say: "नीचे 'Timer' दबाइए" }), '')
+})
+test('never quotes a name the learner cannot see', () => {
+  const seen = events.map((e) => (e.id === 'E9' ? { ...e, symbol: true } : e))
+  const d = good()
+  d.steps[2].say = { hi: "'Start' दबाइए", en: 'Press the round play button' }
+  assert.match(lessonProblems(d, seen, ['hi', 'en']).join(), /cannot be seen/)
+  d.steps[2].say.hi = 'शुरू करने वाला गोल बटन दबाइए'
+  assert.deepEqual(lessonProblems(d, seen, ['hi', 'en']), [])
+})
 test('refuses Delete unless it was taught', () => assert.match(fix(2, { control: 3 }), /risky/))
 test('rejects blaming the learner', () => assert.match(fix(0, { control: 4, say: 'आप गलत जगह हैं' }), /blames/))
 test('rejects typing into a button', () => assert.match(fix(at('filled the phone first, name still empty'), { do: 'type', control: 2 }), /field/))
