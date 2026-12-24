@@ -23,10 +23,12 @@ import `in`.dikhao.app.core.inLanguage
 class GuideService : AccessibilityService() {
     private sealed interface Session { val app: String }
     private class Teaching(override val app: String, val recorder: Recorder) : Session
-    private class Learning(override val app: String, val lesson: Lesson, val alone: Boolean, val guide: Guide) : Session {
+    private class Learning(override val app: String, val lesson: Lesson, val alone: Boolean, val ways: MutableMap<String, String>) : Session {
+        val guide = Guide(lesson, Dikhao.language, ways)
         var hints = 0
         var helpFor: Int? = null
         var waitingSince = 0L
+        val introUntil = SystemClock.elapsedRealtime() + 4500
         var step: Int? = null
     }
 
@@ -61,7 +63,8 @@ class GuideService : AccessibilityService() {
     }
 
     fun practise(lesson: Lesson, alone: Boolean) {
-        begin(Learning(lesson.app, lesson, alone, Guide(lesson, Dikhao.language)))
+        begin(Learning(lesson.app, lesson, alone, Dikhao.waysBack(lesson)))
+        Ai.wake()
         overlay.buttons(listOfNotNull(
             Overlay.Button("?", t("मदद", "Help"), Overlay.TEAL) { help() }.takeIf { alone },
             Overlay.Button("↻", t("फिर से सुनें", "Say it again")) { said.takeIf { it.isNotEmpty() }?.let { voice.say(it, Dikhao.language) } },
@@ -81,6 +84,7 @@ class GuideService : AccessibilityService() {
     }
 
     private fun end() {
+        (session as? Learning)?.let { Dikhao.remember(it.lesson, it.ways) }
         session = null; screen = null; said = ""; awaySince = null
         handler.removeCallbacksAndMessages(null); nextLook = Long.MAX_VALUE
         overlay.hide(); voice.stop(); reader.forget()
@@ -150,10 +154,11 @@ class GuideService : AccessibilityService() {
             is Cue.Point -> {
                 if (cue.step != s.step) { s.step = cue.step; s.waitingSince = clock }
                 val quiet = s.alone && cue.step != null && s.helpFor != cue.step
-                if (quiet && clock - s.waitingSince < 15_000) { if (said != "") { overlay.clear(); said = "" } }
+                if (quiet && clock - s.waitingSince < 15_000) { if (clock > s.introUntil || s.step != 0) { overlay.clear(); said = "" } }
                 else {
                     if (s.alone && s.helpFor != cue.step || cue.step == null && said != cue.say) s.hints++
                     s.helpFor = cue.step
+                    if (cue.say != said) note("circle ${cue.control.label}")
                     overlay.show(cue.say, cue.control)
                     speak(cue.say)
                     if (clock - s.waitingSince > 14_000) { s.waitingSince = clock; voice.say(cue.say, language) }
@@ -183,8 +188,14 @@ class GuideService : AccessibilityService() {
 
     private fun askAi(s: Learning, asked: Screen) {
         val text = t("कोई बात नहीं, मैं देख रही हूँ…", "That's okay, let me look…")
-        overlay.show(text, thinking = true); speak(text)
-        Ai.rescue(s.guide.request(asked)) { answer ->
+        val request = s.guide.request(asked)
+        if (s.guide.isGuessing) lookIn(0)
+        else {
+            overlay.show(text, thinking = true)
+            // A quick answer would cut this off mid-word, so only say it when there is a wait.
+            handler.postDelayed({ if (session === s && s.guide.isWaiting(asked)) speak(text) }, 900)
+        }
+        Ai.rescue(request) { answer ->
             if (session !== s) return@rescue
             note("ai ${answer?.optString("what")} ${answer?.optString("do")} ${answer?.optInt("control")} -> ${answer?.optString("say")}")
             s.guide.onAnswer(answer, asked, screen ?: asked)

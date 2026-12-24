@@ -15,19 +15,35 @@ object Ai {
     private val main = Handler(Looper.getMainLooper())
 
     fun lesson(request: JSONObject, done: (JSONObject?) -> Unit) = post("lesson", request, 50_000, done)
-    fun rescue(request: JSONObject, done: (JSONObject?) -> Unit) = post("rescue", request, 12_000, done)
+    /** After a failed connection, answers "no AI" at once for a while, so she never waits for a server that is not there. */
+    fun rescue(request: JSONObject, done: (JSONObject?) -> Unit) {
+        if (System.currentTimeMillis() < unreachableUntil) main.post { done(null) } else post("rescue", request, 12_000, done)
+    }
+
+    @Volatile private var unreachableUntil = 0L
+    private fun reached(yes: Boolean) { unreachableUntil = if (yes) 0 else System.currentTimeMillis() + 20_000 }
+
+    /** Wakes the server when practice starts, so the first rescue does not have to. */
+    fun wake() = background.execute {
+        runCatching {
+            val c = URL("${BuildConfig.SERVER}/api/rescue").openConnection() as HttpURLConnection
+            c.connectTimeout = 4000; c.readTimeout = 4000
+            (if (c.responseCode < 400) c.inputStream else c.errorStream)?.use { it.readBytes() }
+        }.let { reached(it.isSuccess) }
+    }
 
     private fun post(job: String, body: JSONObject, waitMs: Int, done: (JSONObject?) -> Unit) = background.execute {
         val started = System.currentTimeMillis()
         val answer = runCatching {
             val c = URL("${BuildConfig.SERVER}/api/$job").openConnection() as HttpURLConnection
             try {
+                // Reading the answer to the end lets Android keep the connection open for the next question.
                 c.connectTimeout = 4000; c.readTimeout = waitMs; c.doOutput = true
                 c.setRequestProperty("Content-Type", "application/json")
                 c.outputStream.use { it.write(body.toString().toByteArray()) }
-                if (c.responseCode == 200) JSONObject(c.inputStream.bufferedReader().readText()) else null
-            } finally { c.disconnect() }
-        }.onFailure { Log.w("DIKHAO", "$job failed: ${it.javaClass.simpleName}") }.getOrNull()
+                if (c.responseCode == 200) JSONObject(c.inputStream.bufferedReader().readText()) else { c.errorStream?.use { it.readBytes() }; null }
+            } catch (e: java.io.IOException) { c.disconnect(); throw e }
+        }.onSuccess { reached(true) }.onFailure { reached(false); Log.w("DIKHAO", "$job failed: ${it.javaClass.simpleName}") }.getOrNull()
         Log.i("DIKHAO", "$job ${answer?.let { it.optString("status") + it.optString("what") } ?: "none"} in ${System.currentTimeMillis() - started}ms")
         main.post { done(answer) }
     }.let {}

@@ -6,7 +6,7 @@
 
 ## Next
 
-1. Host the AI server and point the app at it.
+1. Host the AI server in Mumbai (Vercel region `bom1`) to keep it close, and point the app at it.
 2. Try a real phone, and a phone set to Hindi.
 3. Run "try alone" to the end, and try English.
 4. A demo that people can open from a link.
@@ -27,6 +27,7 @@
 - Judge progress by the screen as well as the tap.
 - Find the button again on every screen. Never reuse an old position.
 - The AI alone cannot declare success, and a result left from last time does not count.
+- Never make her wait for the AI if the phone knows a way back. After 4 seconds, show the best one known.
 - Drop an AI answer if the learner has already moved on.
 - Hide everything when the app changes or the session stops.
 - Always show captions, in case the voice is missing or muted.

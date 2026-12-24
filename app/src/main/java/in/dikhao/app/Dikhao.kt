@@ -44,7 +44,7 @@ object Dikhao {
         folder = File(context.filesDir, "lessons").apply { mkdirs() }
         val saved = context.getSharedPreferences("dikhao", 0).getString("language", null)
         if (saved == null) page = Page.Language else language = saved
-        lessons += folder.listFiles().orEmpty().sortedByDescending { it.lastModified() }.mapNotNull { f -> runCatching { Lesson.fromJson(f.readText()) }.getOrNull() }
+        lessons += folder.listFiles { f -> f.extension == "json" }.orEmpty().sortedByDescending { it.lastModified() }.mapNotNull { f -> runCatching { Lesson.fromJson(f.readText()) }.getOrNull() }
     }
 
     fun choose(newLanguage: String) {
@@ -85,12 +85,26 @@ object Dikhao {
     fun cancel() { asked++; page = Page.Home }
 
     fun save(lesson: Lesson) {
-        File(folder, "${lesson.id}.json").writeText(lesson.toJson())
+        val file = File(folder, "${lesson.id}.json")
+        // The list is sorted by this date. Keep it, so a lesson never moves after practice.
+        val made = file.lastModified()
+        file.writeText(lesson.toJson())
+        if (made > 0) file.setLastModified(made)
         val i = lessons.indexOfFirst { it.id == lesson.id }
         if (i >= 0) lessons[i] = lesson else lessons.add(0, lesson)
     }
 
-    fun delete(lesson: Lesson) { File(folder, "${lesson.id}.json").delete(); lessons.removeAll { it.id == lesson.id }; page = Page.Home }
+    /** Ways back that have worked for this lesson. Kept beside it on the phone. */
+    fun waysBack(lesson: Lesson): MutableMap<String, String> = runCatching {
+        val o = JSONObject(File(folder, "${lesson.id}.ways").readText())
+        o.keys().asSequence().associateWith { o.getString(it) }.toMutableMap()
+    }.getOrDefault(mutableMapOf())
+
+    fun remember(lesson: Lesson, ways: Map<String, String>) {
+        if (ways.isNotEmpty() && lessons.any { it.id == lesson.id }) File(folder, "${lesson.id}.ways").writeText(JSONObject(ways).toString())
+    }
+
+    fun delete(lesson: Lesson) { File(folder, "${lesson.id}.json").delete(); File(folder, "${lesson.id}.ways").delete(); lessons.removeAll { it.id == lesson.id }; page = Page.Home }
 
     fun finished(lesson: Lesson, alone: Boolean, hints: Int, wrongTurns: Int) {
         val now = if (alone && hints == 0) lesson.copy(timesAlone = lesson.timesAlone + 1) else lesson

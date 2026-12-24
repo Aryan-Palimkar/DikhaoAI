@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { cleanLessonRequest, cleanRescueRequest, cleanText, detours, lessonProblems, rescueProblems, tidyLesson } from '../lib/contract.js'
+import { cleanLessonRequest, cleanRescueRequest, cleanText, detours, lessonProblems, rescueProblems, tidyLesson, tidyRescue } from '../lib/contract.js'
 import { lessons, rescues } from './cases.js'
 
 const say = { hi: 'x', en: 'x' }
@@ -46,6 +46,15 @@ test('never quotes a name the learner cannot see', () => {
   assert.deepEqual(lessonProblems(d, seen, ['hi', 'en']), [])
 })
 test('refuses Delete unless it was taught', () => assert.match(fix(2, { control: 3 }), /risky/))
+test('keeps a right answer that blames, in kinder words', () => {
+  const a = tidyRescue({ do: 'tap', control: 4, resume: 1, say: 'आप गलत जगह हैं' }, request(0))
+  assert.equal(a.say, "कोई बात नहीं। 'Timer' दबाइए।")
+  assert.deepEqual(rescueProblems(a, request(0)), [])
+})
+test('continues from the step of the button it points at', () => {
+  const r = request(at('filled the phone first, name still empty'))
+  assert.equal(tidyRescue({ what: 'on_track', do: 'tap', control: 5, resume: 3, say: 'x' }, r).resume, 2)
+})
 test('rejects blaming the learner', () => assert.match(fix(0, { control: 4, say: 'आप गलत जगह हैं' }), /blames/))
 test('rejects typing into a button', () => assert.match(fix(at('filled the phone first, name still empty'), { do: 'type', control: 2 }), /field/))
 

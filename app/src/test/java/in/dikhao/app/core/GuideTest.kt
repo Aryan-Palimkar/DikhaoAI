@@ -29,10 +29,8 @@ class GuideTest {
     private val g = Guide(contact, "hi")
     private fun look(s: Screen, wait: Long = 500): Cue { now += wait; return g.look(s, now) }
     private fun point(s: Screen) = look(s) as Cue.Point
-    private fun ai(s: Screen, what: String, act: String, control: Int, resume: Int, after: Screen = s) {
-        g.request(s)
-        g.onAnswer(JSONObject(mapOf("what" to what, "do" to act, "control" to control, "resume" to resume, "say" to "way back")), s, after)
-    }
+    private fun answer(what: String, act: String, control: Int, resume: Int) = JSONObject(mapOf("what" to what, "do" to act, "control" to control, "resume" to resume, "say" to "way back"))
+    private fun ai(s: Screen, what: String, act: String, control: Int, resume: Int, after: Screen = s) { g.request(s); g.onAnswer(answer(what, act, control, resume), s, after) }
 
     @Test fun followsTheWholeTaskWithoutTheAi() {
         assertEquals("create", point(people()).say)
@@ -59,6 +57,118 @@ class GuideTest {
         g.onTap(t("Contacts", Role.TAB), now)
         assertEquals("create", point(people()).say)
         assertEquals(1, g.wrongTurns)
+    }
+
+    @Test fun circlesTheOldTabAtOnceWhileTheAiChecks() {
+        point(people()); g.onTap(t("Organize", Role.TAB), now)
+        val asked = organize()
+        assertEquals(Cue.AskAi, look(asked)); g.request(asked)
+        val quick = point(asked)
+        assertEquals("Contacts", quick.control.label)
+        g.onAnswer(answer("wrong_place", "tap", 2, 1), asked, asked)
+        assertEquals("the words do not change when the AI agrees", quick.say, point(asked).say)
+        g.onTap(t("Contacts", Role.TAB), now)
+        assertEquals("create", point(people()).say)
+    }
+
+    @Test fun aScreenDrawnBeforeItsTapDoesNotConfuseTheGuess() {
+        point(people()); point(people())
+        look(Screen("c", "", listOf(b("Create contact"), b("Contacts", Role.TAB), b("Organize", Role.TAB, on = true))), 100)
+        g.onTap(t("Organize", Role.TAB), now)
+        val asked = organize(); look(asked); g.request(asked)
+        assertEquals("Contacts", point(asked).control.label)
+    }
+
+    @Test fun theAiCanOverruleTheQuickGuess() {
+        point(people()); g.onTap(t("Organize", Role.TAB), now)
+        val asked = organize(); look(asked); g.request(asked); point(asked)
+        g.onAnswer(answer("wrong_place", "tap", 1, 1), asked, asked)
+        assertEquals("Trash", point(asked).control.label)
+    }
+
+    @Test fun carriesOnAtOnceWhenSheReturnsByHerself() {
+        val top = Screen("c", "Contacts", listOf(b("Create contact"), b("Settings")))
+        val settings = Screen("c", "Settings", listOf(b("Theme"), b("Sound")))
+        point(top); g.onTap(t("Settings"), now)
+        assertEquals(Cue.AskAi, look(settings)); g.request(settings)
+        assertEquals(Cue.Wait, look(settings))
+        assertEquals("create", point(top).say)
+        g.onAnswer(answer("wrong_place", "go_back", 0, 1), settings, top)
+        assertEquals("a late answer changes nothing", "create", point(top).say)
+    }
+
+    @Test fun remembersAWayBackThatWorked() {
+        val ways = mutableMapOf<String, String>()
+        val settings = Screen("c", "Settings", listOf(b("Theme"), b("Done")))
+        val top = Screen("c", "Contacts", listOf(b("Create contact"), b("Settings")))
+        fun lost() = Guide(contact, "hi", ways).apply { look(top, 1000); onTap(t("Settings"), 1000) }
+        val first = lost()
+        assertEquals(Cue.AskAi, first.look(settings, 1500))
+        first.request(settings); first.onAnswer(answer("wrong_place", "tap", 2, 1), settings, settings)
+        first.look(settings, 1600); first.onTap(t("Done"), 1700)
+        assertEquals("Done", (lost().look(settings, 1500) as Cue.Point).control.label)
+    }
+
+    private val timer = Lesson("2", "k", "Clock", say(""), say(""), listOf(Step(say("5 min"), say(""), listOf(Action(false, t("5", Role.KEY)), Action(false, t("00", Role.KEY))))), emptyList(), setOf("Pause"))
+    private fun pad(value: String, vararg extra: String) = Screen("k", "Timer", (1..9).map { b("$it", Role.KEY) } + b("00", Role.KEY) + b("Backspace", Role.KEY) + extra.map { b(it) }, listOf(value))
+
+    @Test fun remembersAWrongNumberButNotForAnotherNumber() {
+        val ways = mutableMapOf<String, String>()
+        fun lost(key: String, value: String, vararg extra: String): Pair<Guide, Cue> {
+            val k = Guide(timer, "hi", ways)
+            k.look(pad("0"), 1000); k.onTap(t(key, Role.KEY), 1000)
+            return k to k.look(pad(value, *extra), 1500)
+        }
+        val asked = pad("3")
+        val (first, _) = lost("3", "3"); first.look(asked, 1550); first.request(asked)
+        first.onAnswer(answer("wrong_value", "tap", 11, 1), asked, asked)
+        first.look(asked, 1600); first.onTap(t("Backspace", Role.KEY), 1700); first.look(pad("0"), 2100)
+        assertEquals("Backspace", (lost("3", "3", "Try now").second as Cue.Point).control.label)
+        assertEquals("another number is a new question", Cue.AskAi, lost("4", "4").second)
+    }
+
+    @Test fun erasingAWrongNumberNeedsNoAi() {
+        val k = Guide(timer, "hi")
+        k.look(pad("0"), 1000); k.onTap(t("3", Role.KEY), 1000)
+        val asked = pad("3"); assertEquals(Cue.AskAi, k.look(asked, 1500)); k.request(asked)
+        k.onTap(t("Backspace", Role.KEY), 1600)
+        assertEquals("5", (k.look(pad("0"), 2000) as Cue.Point).control.label)
+    }
+
+    @Test fun circlesTheEraseKeyUntilTheWrongNumberIsGone() {
+        val k = Guide(timer, "hi")
+        k.look(pad("0"), 1000); k.onTap(t("3", Role.KEY), 1000); k.onTap(t("3", Role.KEY), 1100)
+        val two = pad("33"); assertEquals(Cue.AskAi, k.look(two, 1500)); k.request(two)
+        assertEquals("Backspace", (k.look(two, 1510) as Cue.Point).control.label)
+        k.onTap(t("Backspace", Role.KEY), 1600)
+        val one = pad("3"); assertEquals("still a wrong number", Cue.AskAi, k.look(one, 2000)); k.request(one)
+        k.look(one, 2010); k.onTap(t("Backspace", Role.KEY), 2100)
+        assertEquals("5", (k.look(pad("0"), 2500) as Cue.Point).control.label)
+    }
+
+    @Test fun aSlowAiDoesNotLeaveHerWaiting() {
+        val lesson = contact.copy(steps = contact.steps.drop(1), finish = setOf("x"))
+        val k = Guide(lesson, "hi")
+        k.look(form(), 1000); k.onType(t("First name", Role.FIELD), 1000); k.look(form(name = true), 3000)
+        k.onTap(t("Help"), 3100)
+        val other = Screen("c", "", listOf(b("First name", Role.FIELD), b("Topics")))
+        assertEquals(Cue.AskAi, k.look(other, 3600)); k.request(other)
+        assertEquals(Cue.Wait, k.look(other, 5000))
+        assertEquals("First name", (k.look(other, 7700) as Cue.Point).control.label)
+    }
+
+    @Test fun anotherRouteToTheRightScreenNeedsNoAi() {
+        val old = Screen("k", "Timer", listOf(b("Pause"), b("Add timer")))
+        val k = Guide(timer, "hi")
+        k.look(old, 1000); k.onTap(t("Add timer"), 1200)
+        assertEquals("5", (k.look(pad("0"), 1700) as Cue.Point).control.label)
+    }
+
+    @Test fun aSlowScreenGetsTimeToLoad() {
+        point(people()); g.onTap(t("Create contact"), now)
+        val blank = Screen("c", "", emptyList())
+        look(blank); assertEquals(Cue.Wait, look(blank, 1500))
+        assertEquals("name", point(form()).say)
     }
 
     @Test fun nobodyHasToTeachThePopUp() {
@@ -110,8 +220,9 @@ class GuideTest {
     @Test fun offlineItPointsAtTheLastTaughtButtonItCanSee() {
         point(people()); g.onTap(t("Create contact"), now); point(form())
         g.onTap(t("Cancel"), now)
-        assertEquals(Cue.AskAi, look(people()))
-        g.request(people()); g.onAnswer(null, people(), people())
+        val asked = people()
+        assertEquals(Cue.AskAi, look(asked))
+        g.request(asked); g.onAnswer(null, asked, people())
         assertEquals("Create contact", point(people()).control.label)
     }
 

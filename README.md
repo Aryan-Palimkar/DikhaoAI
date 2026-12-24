@@ -25,12 +25,14 @@ The learner makes every tap. Dikhao never taps for them.
 
 Following the taught path, finding buttons, drawing the circle and speaking are ordinary phone code. They work offline, with a simpler way back when the AI cannot be reached.
 
+**Staying quick.** For a wrong tab or a wrong number, the phone circles the likely way back in about half a second while the AI checks it. A way back that worked is remembered, so the same slip needs no AI next time.
+
 ## Status
 
 | Part | State |
 |---|---|
 | Record, AI lesson, review, guided practice, AI rescue | Works on an Android 15 emulator: saving a contact and setting a timer |
-| Try alone, and practice without the AI | First steps checked on the emulator, not a full run |
+| Try alone, and practice without the AI | Timer task finished on the emulator with the AI switched off |
 | Hindi and English app | Built. Only Hindi has been tried. |
 | Real phones, other brands, a phone set to Hindi | Not tested |
 | Hosted AI server and public demo | Not built |

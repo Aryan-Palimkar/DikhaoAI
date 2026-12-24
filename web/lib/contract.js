@@ -198,6 +198,25 @@ const RISKY = /\b(pay|buy|purchase|subscribe|send|transfer|uninstall|erase|reset
 
 const BLAME = /गलत|ग़लत|गलती|चूक|\b(wrong|mistake|incorrect)\b/i
 
+const KIND = {
+  hi: (name) => `कोई बात नहीं। ${name ? `'${name}' दबाइए।` : 'एक बार पीछे जाइए।'}`,
+  en: (name) => `That's okay. ${name ? `Press '${name}'.` : 'Go back once.'}`,
+  mr: (name) => `काही हरकत नाही. ${name ? `'${name}' दाबा.` : 'एकदा मागे जा.'}`,
+}
+
+/** A right answer in unkind words is still right. Keep what to do and change the words, instead of making the learner wait for another. */
+export function tidyRescue(answer, request) {
+  const control = request.screen.controls[answer?.control - 1]
+  if (BLAME.test(answer?.say) && (answer.do === 'go_back' || (answer.do === 'tap' && control && control.label !== '[no name]')))
+    answer.say = KIND[request.locale](answer.do === 'tap' ? control.label : '')
+  // Pressing a taught button means being at its step, whatever number the AI gave.
+  const taught = control && request.steps.filter((s) => s.controls.includes(control.label)).sort((a, b) => Math.abs(a.step - request.current) - Math.abs(b.step - request.current))[0]
+  if (taught) answer.resume = taught.step
+  // "All fine, nothing to do" after the last step means finished. The phone still checks this itself.
+  if (answer?.what === 'on_track' && answer.do === 'nothing' && request.practised && request.current === request.steps.length) answer.what = 'finished'
+  return answer
+}
+
 export function rescueProblems(answer, request) {
   const out = []
   const { controls } = request.screen
