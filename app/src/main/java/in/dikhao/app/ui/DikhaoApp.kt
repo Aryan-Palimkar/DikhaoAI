@@ -96,6 +96,7 @@ fun DikhaoApp() = DikhaoTheme {
                 is Page.Problem -> Problem(page)
                 is Page.Message -> Message(page)
                 is Page.Ready -> Ready(page.lesson)
+                is Page.AskHelp -> AskHelp(page)
                 is Page.Result -> Result(page)
             }
         }
@@ -384,6 +385,8 @@ private fun Consent(page: Page.Consent) {
         Panel {
             Body(t("स्क्रीन की तस्वीर नहीं भेजते। Google अपनी सेवा सुधारने के लिए यह जानकारी इस्तेमाल कर सकता है।",
                 "No screenshots are sent. Google may use the information to improve its services."), Quiet)
+            if (Dikhao.onlineHelp || !Dikhao.helpChosen) Body(t("अभ्यास में अटकने पर भी ऐसे ही कुछ शब्द भेजे जाएँगे, ताकि AI रास्ता बता सके। इसे पाठ के पन्ने पर बंद कर सकते हैं।",
+                "If someone gets stuck in practice, similar words are sent so the AI can show the way back. You can turn this off on the lesson page."), Quiet)
         }
         TextButton({ details = !details }) {
             Body(if (details) t("जानकारी छिपाएँ", "Hide details") else t("क्या भेजा जाएगा?", "Review what will be sent"), Teal)
@@ -453,6 +456,18 @@ private fun Problem(page: Page.Problem) = PageFrame(actions = {
 }
 
 @Composable
+private fun AskHelp(page: Page.AskHelp) = PageFrame(actions = {
+    Main(t("हाँ, AI मदद करे", "Yes, let the AI help")) { Dikhao.chooseHelp(true); Dikhao.practise(page.lesson, page.alone) }
+    Second(t("नहीं, बिना इंटरनेट के", "No, stay offline")) { Dikhao.chooseHelp(false); Dikhao.practise(page.lesson, page.alone) }
+}) {
+    Spacer(Modifier.size(24.dp)); Mark(72.dp)
+    Big(t("अटकने पर AI मदद करे?", "Should the AI help when stuck?"))
+    Body(t("कुछ और खुल जाए, तो पाठ और स्क्रीन के कुछ शब्द Google Gemini को भेजे जाएँगे। वह वापस आने का रास्ता बताएगा।",
+        "If something unexpected opens, lesson cues and short screen labels go to Google Gemini, which finds the way back."))
+    Body(t("स्क्रीन की तस्वीर नहीं भेजते। इसे पाठ के पन्ने पर कभी भी बदल सकते हैं।", "No screenshots are sent. You can change this on the lesson page at any time."), Quiet)
+}
+
+@Composable
 private fun Ready(lesson: Lesson) {
     val sample = lesson.id == ClockTimer.SAMPLE
     var asking by rememberSaveable(lesson.id) { mutableStateOf(false) }
@@ -481,7 +496,7 @@ private fun Ready(lesson: Lesson) {
         if (sample) Body(t("इस अभ्यास से घड़ी में असली टाइमर चलेगा। अभ्यास के बाद उसे बंद कर दीजिए।", "This starts a real timer in Clock. Stop it after practice."), Quiet)
         OnlyFor(lesson)
         if (!sample) {
-            Row(Modifier.fillMaxWidth().toggleable(Dikhao.onlineHelp, role = Role.Switch, onValueChange = { Dikhao.onlineHelp = it })
+            Row(Modifier.fillMaxWidth().toggleable(Dikhao.onlineHelp, role = Role.Switch, onValueChange = Dikhao::chooseHelp)
                 .padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f).padding(end = 12.dp)) {
                     Body(t("ज़रूरत पर AI की मदद", "AI help when stuck"))

@@ -50,6 +50,8 @@ class GuideService : AccessibilityService() {
     private var said = ""
     private var awaySince: Long? = null
     private var paused = false
+    private var pausedNote = ""
+    private var pausedNoteUntil = 0L
     private var entered = false
     private var completing = false
     private var generation = 0
@@ -79,7 +81,7 @@ class GuideService : AccessibilityService() {
 
     private fun controls(s: Session) {
         val stop = Overlay.Button("✕", t("बंद करें", "Stop")) { end(); openDikhao() }
-        val pause = Overlay.Button("Ⅱ", t("रोकें", "Pause")) { pause(s); lookIn(0) }
+        val pause = Overlay.Button("Ⅱ", t("रोकें", "Pause")) { pause(s); lookNow() }
         when (s) {
             is Teaching -> {
                 val text = t("काम पूरा होने पर ✓ दबाइए।", "Show the task, then press ✓ to finish.")
@@ -117,6 +119,20 @@ class GuideService : AccessibilityService() {
         }
     }
 
+    /**
+     * A paused lesson reads nothing, with one exception. When it sends to one person, the send button stays covered in every other chat.
+     * What is read here is used only for that and never leaves the phone.
+     */
+    private fun coverWhilePaused(s: Learning, root: AccessibilityNodeInfo) {
+        val now = reader.read(root, floatingOver(root))
+        overlay.cover(if (reader.sawPassword) emptyList() else s.guide.covered(now), t("अभी मत भेजिए", "Do not send yet")) {
+            pausedNote = s.guide.notWhilePaused()
+            pausedNoteUntil = SystemClock.elapsedRealtime() + 6000
+            voice.say(pausedNote, Dikhao.language)
+            offerResume(s)
+        }
+    }
+
     /** No screen reads, speech, remembered recipient or pending rescue while interrupted. */
     private fun pause(s: Session) {
         if (session !== s) return
@@ -133,14 +149,16 @@ class GuideService : AccessibilityService() {
 
     private fun offerResume(s: Session) {
         val speech = if (Dikhao.speakAloud) t("आवाज़ चालू है", "Voice on") else t("आवाज़ बंद है", "Voice off")
-        overlay.show(t("रुका हुआ है। फिर शुरू करने के लिए ▶ दबाइए।", "Paused. Press ▶ to continue.") + "\n" + speech)
+        overlay.show(if (SystemClock.elapsedRealtime() < pausedNoteUntil) pausedNote
+            else t("रुका हुआ है। फिर शुरू करने के लिए ▶ दबाइए।", "Paused. Press ▶ to continue.") + "\n" + speech)
         overlay.buttons(listOf(
             Overlay.Button("▶", t("फिर शुरू करें", "Resume"), Overlay.TEAL) {
                 if (session === s) {
                     paused = false
                     entered = false
                     overlay.hide()
-                    lookIn(0)
+                    // At once, so that a covered send button is not free for a moment.
+                    lookNow()
                 }
             },
             Overlay.Button("",
@@ -180,7 +198,7 @@ class GuideService : AccessibilityService() {
             if (it.guide.lesson != it.lesson) Dikhao.save(it.guide.lesson)
         }
         session = null; screen = null; said = ""; awaySince = null
-        paused = false; entered = false; completing = false; generation++
+        paused = false; pausedNoteUntil = 0L; entered = false; completing = false; generation++
         handler.removeCallbacksAndMessages(null); nextLook = Long.MAX_VALUE
         overlay.hide(); voice.stop(); reader.forget()
     }
@@ -247,7 +265,11 @@ class GuideService : AccessibilityService() {
         if (entered && app == packageName) return end()
         if (app != s.app && (!entered || app !in AppWords.CHOOSERS) || Private.isBlocked(app)) return away(s)
         awaySince = null
-        if (paused) return offerResume(s)
+        if (paused) {
+            offerResume(s)
+            if (s is Learning && s.lesson.person != null) coverWhilePaused(s, root)
+            return
+        }
         val now = reader.read(root, floatingOver(root))
         if (reader.sawPassword) return pause(s)
         if (!entered || screen == null) { entered = true; controls(s) }
@@ -343,7 +365,7 @@ class GuideService : AccessibilityService() {
         val request = s.guide.request(asked)
         val mine = generation
         if (!Dikhao.onlineHelp || s.lesson.id == ClockTimer.SAMPLE) {
-            s.guide.onAnswer(null, asked, asked)
+            s.guide.onAnswer(null, asked, asked, helpOff = !Dikhao.onlineHelp)
             lookIn(0)
             return
         }

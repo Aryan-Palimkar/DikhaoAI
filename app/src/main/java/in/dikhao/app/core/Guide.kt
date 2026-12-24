@@ -168,6 +168,9 @@ class Guide(
         return if (sure) emptyList() else screen.sendButtons
     }
 
+    /** Said when a covered send button is pressed while the lesson is paused. */
+    fun notWhilePaused(): String = lesson.person.orEmpty().let { if (language == "hi") "यह पाठ सिर्फ़ '$it' के लिए है। किसी और को भेजना हो, तो पहले ✕ दबाकर पाठ बंद कीजिए।" else "This lesson is only for '$it'. To send to someone else, close the lesson with ✕ first." }
+
     fun notFor(): String = lesson.person.orEmpty().let {
         if (othersToo) return if (language == "hi") "रुकिए। '$it' के साथ कोई और भी चुना गया है। पहले उसे हटाइए, फिर भेजिए।" else "Wait. Someone else is chosen along with '$it'. Take them out first, then send."
         return if (language == "hi") "रुकिए। यह सिर्फ़ '$it' को जाएगा, ऐसा मुझे नहीं दिख रहा। अभी मत भेजिए। एक बार पीछे जाइए।" else "Wait. I cannot see that this goes only to '$it'. Do not send it yet. Go back once." }
@@ -331,11 +334,11 @@ class Guide(
     }
 
     /** Uses the AI's answer only if it still fits what is on the screen [now]. [asked] is the screen it was asked about. */
-    fun onAnswer(answer: JSONObject?, asked: Screen, now: Screen) {
+    fun onAnswer(answer: JSONObject?, asked: Screen, now: Screen, helpOff: Boolean = false) {
         if (asking !== asked) return
         asking = null
         val guess = wayBack
-        if (answer == null) return if (guess != null) Unit else offline(now)
+        if (answer == null) return if (guess != null) Unit else offline(now, helpOff = helpOff)
         val pointsAt = asked.controls.getOrNull(answer.getInt("control") - 1)?.let { Target.of(it, asked) }
         if (asked.shape != now.shape || values(asked) != values(now)) { astray = false; missingSince = null; wayBack = null; return }
         wayBack = null
@@ -415,12 +418,14 @@ class Guide(
     }
 
     /** Without the AI, return to the latest taught button that can be seen. */
-    private fun offline(screen: Screen, answered: Boolean = false) {
+    private fun offline(screen: Screen, answered: Boolean = false, helpOff: Boolean = false) {
         astray = false
         if (path.getOrNull(at)?.action?.target?.find(screen) != null) { missingSince = null; return }
         if (lesson.borrowed && recall(screen, loose = true) == null) {
             val text = if (answered) {
                 if (language == "hi") "यह बटन मुझे इस फ़ोन पर नहीं मिल रहा। घर में किसी से पूछ लीजिए।" else "I cannot find this button on this phone. Please ask someone at home."
+            } else if (helpOff) {
+                if (language == "hi") "इस फ़ोन के बटन अलग हैं। ✕ दबाइए और पाठ के पन्ने पर AI की मदद चालू कीजिए।" else "This phone's buttons are different. Press ✕ and turn on AI help on the lesson page."
             } else if (language == "hi") "इस फ़ोन के बटन अलग हैं। इन्हें पहचानने में मदद नहीं मिल पाई। इंटरनेट देख लीजिए, मैं फिर कोशिश करती हूँ।" else "This phone's buttons are different, and I could not get help to recognise them. Please check the internet. I will try again."
             wayBack = WayBack(null, text, false, null, screen.shape)
             return

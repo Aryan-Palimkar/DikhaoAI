@@ -16,7 +16,7 @@ Show me once. Let me try. Help me when I get stuck.
 
 **Teach on one phone, learn on another.** A lesson can be sent as a file. On a phone with other button names or another language, the AI matches each step to that phone's own buttons once, and the phone remembers them.
 
-**Send to one person only.** A lesson such as "send a photo to Sunita" is tied to that name. Dikhao covers the send button in any other chat, or if someone else is chosen too. The learner picks their own photo.
+**Send to one person only.** A lesson such as "send a photo to Sunita" is tied to that name. Dikhao covers the send button in any other chat, or if someone else is chosen too, also while the lesson is paused. The learner picks their own photo.
 
 The learner makes every tap. Dikhao never taps for them.
 
@@ -41,7 +41,7 @@ Following the taught path, finding buttons, drawing the circle and speaking are 
 | Hindi and English app | Hindi tried on the emulator, English on the real phone |
 | Lesson sent to a phone in another language | Works on the emulator: contact and alarm taught in English, then done in the Hindi versions of the apps |
 | A real phone | Works on a OnePlus Nord CE6 (Android 16) with OnePlus's own Clock: taught, practised with a wrong turn, finished |
-| Send a photo to one person | Works in our own sample chat app: a wrong chat and a second person were both blocked. Not yet tried in WhatsApp. |
+| Send a photo to one person | Works in our own sample chat app: a wrong chat and a second person were both blocked. The cover during a pause is unit tested only. Not yet tried in WhatsApp. |
 | Samsung, Xiaomi and other brands, a phone set to Hindi, WhatsApp | Not tested |
 | Hosted AI server and public demo | Not built |
 
@@ -72,6 +72,7 @@ Needs Java 17+, Node 22+, the Android SDK (platform 36, build tools 36.0.0) and 
 ## Privacy
 
 - Dikhao looks only while someone is teaching or learning, and only at that app. Banking and payment apps are left out.
+- Nothing goes to the AI until someone agrees. Agreeing to make a lesson also allows help when the learner is stuck, and this can be turned off on the lesson page.
 - The AI gets button names and short text from the screen. It never gets screenshots or what was typed.
 - In personal apps such as Contacts and Phone, only the app's own fixed words are sent, such as "Save". Names, messages and dialled numbers stay on the phone.
 - In Clock and Settings, short on-screen text is sent, without long numbers or email addresses. Practise with made-up details.

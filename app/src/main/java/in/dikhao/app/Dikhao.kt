@@ -31,6 +31,8 @@ sealed interface Page {
     data class Message(val title: String, val text: String) : Page
     data class Problem(val text: String, val app: String?) : Page
     data class Ready(val lesson: Lesson) : Page
+    /** Asked once, before the first practice, if nobody has chosen yet. */
+    data class AskHelp(val lesson: Lesson, val alone: Boolean) : Page
     data class Result(val lesson: Lesson, val alone: Boolean, val hints: Int, val wrongTurns: Int) : Page
 }
 
@@ -44,7 +46,16 @@ object Dikhao {
     private lateinit var context: Context
     private data class Recording(val recorder: Recorder, val app: String, val request: JSONObject)
     private var recording: Recording? = null
-    var onlineHelp by mutableStateOf(false)
+    /** AI help when the learner is stuck. Null until someone has chosen, and then remembered. */
+    private var help by mutableStateOf<Boolean?>(null)
+    val onlineHelp get() = help == true
+    val helpChosen get() = help != null
+
+    fun chooseHelp(on: Boolean) {
+        help = on
+        context.getSharedPreferences("dikhao", 0).edit().putBoolean("aiHelp", on).apply()
+    }
+
     var speakAloud by mutableStateOf(true); private set
 
     var slowSpeech by mutableStateOf(false); private set
@@ -64,6 +75,7 @@ object Dikhao {
         if (::context.isInitialized) return
         context = c.applicationContext
         folder = File(context.filesDir, "lessons").apply { mkdirs() }
+        context.getSharedPreferences("dikhao", 0).let { if (it.contains("aiHelp")) help = it.getBoolean("aiHelp", false) }
         speakAloud = context.getSharedPreferences("dikhao", 0).getBoolean("speak", true)
         slowSpeech = context.getSharedPreferences("dikhao", 0).getBoolean("slowSpeech", false)
         val saved = context.getSharedPreferences("dikhao", 0).getString("language", null)
@@ -89,6 +101,7 @@ object Dikhao {
     fun practise(lesson: Lesson, alone: Boolean) {
         val service = GuideService.running ?: return run { page = Page.Access(Page.Ready(lesson)) }
         if (context.packageManager.getLaunchIntentForPackage(lesson.app) == null) return missingApp()
+        if (!helpChosen && lesson.id != ClockTimer.SAMPLE) return run { page = Page.AskHelp(lesson, alone) }
         service.practise(lesson, alone)
     }
 
@@ -106,6 +119,8 @@ object Dikhao {
     fun askAgain() {
         if (page !is Page.Consent && page !is Page.Problem) return
         val (recorder, app, request) = recording ?: return cancel()
+        // The page she just agreed to says that help during practice works the same way. An earlier "no" still counts.
+        if (!helpChosen) chooseHelp(true)
         page = Page.Thinking
         val mine = ++asked
         Ai.lesson(request) { answer ->

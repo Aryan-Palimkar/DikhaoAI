@@ -387,6 +387,13 @@ class OtherPhoneTest {
         g.at(s, 7000); assertEquals("tries again by itself", Cue.AskAi, g.at(s, 700))
     }
 
+    @Test fun saysThatAiHelpIsOffInsteadOfBlamingTheInternet() {
+        val g = Guide(lesson, "en"); val s = home()
+        g.at(s); g.at(s, 700); g.request(s); g.onAnswer(null, s, s, helpOff = true)
+        val cue = g.at(s) as Cue.Say
+        assertTrue("turn on AI help" in cue.say); assertFalse("internet" in cue.say)
+    }
+
     @Test fun aStepShePressedHerselfIsAskedAboutAgainNextTime() {
         val g = Guide(lesson, "hi"); g.at(home()); g.onTap(t("संपर्क जोड़ें"), now)
         g.ask(form(), 3, 2); g.at(form()); g.onType(t("नाम", Role.FIELD), now); now += 2000
@@ -426,6 +433,16 @@ class OnePersonTest {
         val c = chats("Asha", "Sunita"); g.at(c); g.press("Sunita", c); g.at(chat("Sunita")); g.press("Attach", chat("Sunita"))
         g.at(menu); g.press("Gallery", menu)
         assertEquals("she picks her own", Cue.Say("step E8"), g.at(photos)); g.press("Photo taken 3 May", photos)
+    }
+
+    @Test fun aPausedLessonStillCoversSendForEveryoneElse() {
+        val g = Guide(taught(), "en"); val c = chats("Asha", "Sunita"); g.at(c); g.press("Sunita", c); g.at(chat("Sunita"))
+        g.interrupt()
+        assertEquals("another chat", listOf(send), g.covered(chat("Asha", send)))
+        assertEquals("someone else as well", listOf(send), g.covered(preview("Sunita, Ramesh")))
+        assertEquals("no name to go by after a pause", listOf(send), g.covered(preview()))
+        assertTrue("her own chat", g.covered(chat("Sunita", send)).isEmpty())
+        assertTrue("only for 'Sunita'" in g.notWhilePaused())
     }
 
     @Test fun aRescueNeverSendsThePrivateSpokenName() {
