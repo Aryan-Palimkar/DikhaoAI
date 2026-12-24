@@ -5,6 +5,15 @@
 *एक बार दिखाओ, फिर खुद करके सीखो।*
 Show me once. Let me try. Help me when I get stuck.
 
+## Try it
+
+| | |
+|---|---|
+| **[Download the Android app](https://github.com/Aryan-Palimkar/DikhaoAI/releases/latest/download/dikhao.apk)** | Android 8 or newer. Allow installing, then turn on Dikhao under Settings > Accessibility. If it is greyed out: App info > menu > Allow restricted settings. For safe practice, add the pretend [Sample Chat](https://github.com/Aryan-Palimkar/DikhaoAI/releases/latest/download/sample-chat.apk). |
+| **Try it online** | Four ready tasks in a pretend phone: set a timer, save a number, send a photo that opens once, make text bigger. Or teach one your own way to the live AI. The public address is being set up. Until then: `cd web && npm run dev`, then open http://localhost:3000. |
+
+The app needs the AI server for making lessons. Until the server is public, the download can practise the timer sample, and makes lessons only when built for your own server (see Run).
+
 ## How it works
 
 1. **Show.** A family member does a task once in the real app. No special steps, and slips are fine. Dikhao notes which button was touched. If it cannot tell, it asks them.
@@ -43,15 +52,15 @@ Following the taught path, finding buttons, drawing the circle and speaking are 
 | Hindi and English app | Hindi tried on the emulator, English on the real phone |
 | Lesson sent to a phone in another language | Works on the emulator: contact and alarm taught in English, then done in the Hindi versions of the apps |
 | A real phone | Works on a OnePlus Nord CE6 (Android 16) with OnePlus's own Clock: taught, practised with a wrong turn, finished |
-| Send a photo to one person | Works in our own sample chat app: a wrong chat and a second person were both blocked, and the send button stayed covered through a pause. Not yet tried in WhatsApp. |
+| Send a photo to one person | Works in our own sample chat app: a wrong chat and a second person were both blocked, and Send stayed covered through a pause. With an old view-once photo already in the chat, going back without sending is not taken for success, and really sending is. Not yet tried in WhatsApp or, since this change, in Instagram. |
 | Gmail, Instagram and similar apps | Everyday button names are now understood. The AI made correct lessons from made-up recordings of both. Instagram does not report every press, so earlier lessons lost steps. It is not yet tried again with the new recording below, and Gmail is not tried yet. |
 | Touch recording (Android 13+) | Pixel 7 emulator, Android 15. After ✓ appeared, 5/5 Clock launches captured both early taps. Settings recorded just the intended button after a fling. A fresh six-minute AI lesson recovered from Stopwatch and a wrong digit, then finished with no hints on retry. Taps during launch can still be lost. |
 | Samsung, Xiaomi and other brands, a phone set to Hindi, WhatsApp | Not tested |
 | Wrong presses | Tried on the emulator in Contacts and Clock: wrong tab, wrong person, menu, wrong box, saving an empty form, wrong number, a list opened over the form, closing the form halfway, Home, and turning the phone |
 | Demo video | [1:49, silent](web/public/dikhao.mp4): a real recording of the app and the live AI on the emulator, partly sped up |
-| Browser demo (`web/`) | Runs locally in Hindi, English and Marathi. Not hosted yet. |
+| Browser demo (`web/`) | Four pretend apps, each guided, alone, and taught to the live AI. Checked in Chrome on a computer, in English, Hindi and Marathi. Not hosted yet. |
 
-The two-minute timer lesson in the app is a fixed sample that works offline, and it is labelled so. The browser demo also has a recorded example, labelled too. Lessons made by showing a task are from the live AI. The contacts used in testing are made up.
+The two-minute timer lesson in the app is a fixed sample that works offline, and it is labelled so. The ready tasks in the browser demo are fixed samples too, and say so. Lessons made by showing a task are from the live AI. The contacts used in testing are made up.
 
 ## Run
 
