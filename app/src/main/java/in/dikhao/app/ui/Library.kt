@@ -180,7 +180,7 @@ private fun LessonRow(lesson: Lesson, index: Int, count: Int, modifier: Modifier
         if (index > 0) Box(Modifier.padding(start = 66.dp)) { Between() }
         Row(Modifier.fillMaxWidth().padding(end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
             Row(Modifier.weight(1f).clickable(role = Role.Button) { Dikhao.page = Page.Ready(lesson) }
-                .heightIn(min = 72.dp).padding(start = 14.dp, end = 14.dp, top = 13.dp, bottom = 6.dp),
+                .heightIn(min = 72.dp).padding(start = 14.dp, end = 6.dp, top = 13.dp, bottom = 13.dp),
                 horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
                 AppIcon(lesson.app, 40.dp)
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
@@ -197,15 +197,11 @@ private fun LessonRow(lesson: Lesson, index: Int, count: Int, modifier: Modifier
                 .toggleable(starred, role = Role.Checkbox) { Dikhao.star(lesson.id, it) }, contentAlignment = Alignment.Center) {
                 Glyph(Symbol.Star, if (starred) Teal else Quiet, 20.dp, starred)
             }
-        }
-        // On its own line and on the other side from the star, so that one is never pressed for the other.
-        Row(Modifier.padding(start = 54.dp, bottom = 4.dp).clip(CircleShape)
-            .clickable(role = Role.Button, onClickLabel = t("पाठ हटाएँ", "Delete lesson"), onClick = delete)
-            .semantics { contentDescription = t("पाठ हटाएँ, $goal", "Delete lesson, $goal") }
-            .heightIn(min = 48.dp).padding(horizontal = 12.dp),
-            horizontalArrangement = Arrangement.spacedBy(7.dp), verticalAlignment = Alignment.CenterVertically) {
-            Glyph(Symbol.Delete, Alert, 19.dp)
-            Text(t("हटाएँ", "Delete"), color = Alert, style = MaterialTheme.typography.titleMedium)
+            // Quiet, because it asks before it deletes.
+            Box(Modifier.size(48.dp).clip(CircleShape).clickable(role = Role.Button, onClick = delete)
+                .semantics { contentDescription = t("पाठ हटाएँ, $goal", "Delete lesson, $goal") }, contentAlignment = Alignment.Center) {
+                Glyph(Symbol.Delete, Quiet, 20.dp)
+            }
         }
     }
 }
