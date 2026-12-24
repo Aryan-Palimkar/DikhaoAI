@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { cleanLessonRequest, cleanRescueRequest, cleanText, detours, lessonProblems, rescueProblems, tidyLesson, tidyRescue } from '../lib/contract.js'
+import { cleanLessonRequest, cleanRescueRequest, cleanText, detours, inLanguage, lessonProblems, rescueProblems, tidyLesson, tidyRescue } from '../lib/contract.js'
 import { lessons, rescues } from './cases.js'
 
 const say = { hi: 'क', en: 'x' }
@@ -11,6 +11,13 @@ const good = () => ({
 const lesson = (change) => { const d = good(); change(d); return lessonProblems(d, events, ['hi', 'en']).join('\n') }
 
 test('accepts a lesson that repeats what happened', () => assert.equal(lesson(() => {}), ''))
+test('mixed scripts in the lesson and in reasons are rejected while quoted buttons stay readable', () => {
+  assert.equal(inLanguage("पाच मिनिटांचा 타इमर लावा", 'mr'), false)
+  assert.equal(inLanguage("'Timer' दाबा.", 'mr'), true)
+  assert.equal(inLanguage("Tap 'टाइमर'.", 'en'), true)
+  assert.equal(inLanguage("42", 'en'), false)
+  assert.match(lesson(d => { d.ignored[0].reason = { hi: 'वह 타इमर था', en: 'A detour' } }), /ignored reason/)
+})
 test('rejects an action nobody did', () => assert.match(lesson((d) => { d.steps[0].events = ['E99'] }), /did not happen/))
 test('rejects a screen used as an action', () => assert.match(lesson((d) => { d.steps[0].events = ['E3'] }), /not an action/))
 test('rejects a quietly dropped tap', () => assert.match(lesson((d) => { d.ignored = [] }), /E2 is neither/))

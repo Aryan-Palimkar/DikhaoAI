@@ -155,6 +155,7 @@ export function lessonProblems(draft, events, locales) {
     const before = events.findLast((x) => x.kind === 'screen' && order(x.id) < order(e.id))
     if (!before?.buttons.includes(label)) out.push(`pressed for ${e.id} must be one of the buttons on ${before?.id}, exactly as written`)
   }
+  for (const item of draft.ignored ?? []) written(item.reason, 'ignored reason')
   const skipped = new Set((draft.ignored ?? []).flatMap((x) => x.events))
   for (const id of skipped) if (!byId.has(id)) out.push(`ignored ${id} did not happen`)
   for (const e of events) {
@@ -224,7 +225,10 @@ const BLAME = /गलत|ग़लत|गलती|चूक|\b(wrong|mistake|in
 /** True when the words are in the learner's language. Button names keep their own script, so they are left out. */
 export function inLanguage(text, locale) {
   const own = String(text).replace(/['‘"“][^'’"”]*['’"”]/g, '')
-  const devanagari = /[\u0900-\u097f]/.test(own)
+  // A single Devanagari letter is insufficient if another script leaked into a word.
+  const letters = own.replace(/\P{Letter}/gu, '')
+  if (!letters || /[^\p{Script=Latin}\p{Script=Devanagari}]/u.test(letters)) return false
+  const devanagari = /\p{Script=Devanagari}/u.test(letters)
   return locale === 'en' ? !devanagari : devanagari
 }
 

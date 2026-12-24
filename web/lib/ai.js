@@ -14,6 +14,7 @@ Thinking:
 
 Writing:
 - Respectful: आप in Hindi, तुम्ही in Marathi. One short sentence per step, no technical words.
+- Use only Devanagari for Hindi and Marathi prose. Keep English controls in Latin script.
 - Keep each button's name exactly as it appears on the screen, in single quotes, even when speaking Hindi or Marathi.
 - "symbol" means the button shows only a picture, so the learner cannot see its name. Never quote that name. Say what it does, such as "नया नंबर जोड़ने वाला बटन दबाइए".
 - When typing, ask the learner for their own value: "नाम लिखिए", never a value you made up.
