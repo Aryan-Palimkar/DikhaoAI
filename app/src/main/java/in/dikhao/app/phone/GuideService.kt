@@ -16,6 +16,7 @@ import android.view.accessibility.AccessibilityWindowInfo
 import `in`.dikhao.app.Dikhao
 import `in`.dikhao.app.Dikhao.t
 import `in`.dikhao.app.MainActivity
+import `in`.dikhao.app.R
 import `in`.dikhao.app.core.ClockTimer
 import `in`.dikhao.app.core.Cue
 import `in`.dikhao.app.core.Guide
@@ -90,7 +91,21 @@ class GuideService : AccessibilityService() {
             is Learning -> {
                 overlay.buttons(listOfNotNull(
                     Overlay.Button("?", t("मदद", "Help"), Overlay.TEAL) { help() }.takeIf { s.alone },
-                    Overlay.Button("↻", t("फिर से सुनें", "Say it again")) { said.takeIf { it.isNotEmpty() }?.let { voice.say(it, Dikhao.language) } },
+                    Overlay.Button("↻", t("फिर से सुनें", "Say it again")) {
+                        val repeat = said.ifBlank { s.lesson.goal.inLanguage(Dikhao.language) }
+                        voice.say(repeat, Dikhao.language, preview = true) { state ->
+                            val note = when (state) {
+                                Voice.State.Muted -> t("मीडिया की आवाज़ बढ़ाइए।", "Raise the media volume to hear this.")
+                                Voice.State.Unavailable -> t("भाषा और आवाज़ में आवाज़ जोड़ें।", "Install a voice in Language & voice.")
+                                Voice.State.ScreenReader -> t("स्क्रीन रीडर चालू है।", "Your screen reader is on.")
+                                else -> null
+                            }
+                            if (note != null && session === s && !paused) {
+                                android.widget.Toast.makeText(this, note, android.widget.Toast.LENGTH_SHORT).show()
+                            }
+                        }
+                        s.repeatAt = SystemClock.elapsedRealtime() + 15_000
+                    },
                     pause, stop,
                 ))
                 if (s.alone) {
@@ -110,13 +125,15 @@ class GuideService : AccessibilityService() {
         said = ""
         screen = null
         if (paused) return
+        if (completing) { end(); return }
         paused = true
         generation++
         if (s is Learning) { s.guide.interrupt(); s.hints.moved() }
     }
 
     private fun offerResume(s: Session) {
-        overlay.show(t("रुका हुआ है। फिर शुरू करने के लिए ▶ दबाइए।", "Paused. Press ▶ to continue."))
+        val speech = if (Dikhao.speakAloud) t("आवाज़ चालू है", "Voice on") else t("आवाज़ बंद है", "Voice off")
+        overlay.show(t("रुका हुआ है। फिर शुरू करने के लिए ▶ दबाइए।", "Paused. Press ▶ to continue.") + "\n" + speech)
         overlay.buttons(listOf(
             Overlay.Button("▶", t("फिर शुरू करें", "Resume"), Overlay.TEAL) {
                 if (session === s) {
@@ -124,6 +141,21 @@ class GuideService : AccessibilityService() {
                     entered = false
                     overlay.hide()
                     lookIn(0)
+                }
+            },
+            Overlay.Button("",
+                if (Dikhao.speakAloud) t("आवाज़ बंद करें", "Turn voice off") else t("आवाज़ चालू करें", "Turn voice on"),
+                icon = if (Dikhao.speakAloud) R.drawable.voice_on else R.drawable.voice_off) {
+                if (session === s && paused) {
+                    Dikhao.setSpeech(!Dikhao.speakAloud)
+                    offerResume(s)
+                }
+            },
+            Overlay.Button(t("EN", "हिं"), t("Switch to English", "हिन्दी में बदलें")) {
+                if (session === s && paused) {
+                    Dikhao.choose(t("en", "hi"))
+                    if (s is Learning) s.guide.changeLanguage(Dikhao.language)
+                    offerResume(s)
                 }
             },
             Overlay.Button("✕", t("बंद करें", "Stop")) { end(); openDikhao() },
@@ -166,7 +198,11 @@ class GuideService : AccessibilityService() {
     override fun onAccessibilityEvent(event: AccessibilityEvent) {
         val s = session ?: return
         val from = event.packageName?.toString() ?: return
-        if (completing) return
+        if (completing) {
+            if (event.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED && from != s.app && from != packageName &&
+                rootInActiveWindow?.packageName?.toString() != s.app) end()
+            return
+        }
         if (paused || !entered || screen == null || event.isPassword) { lookIn(120); return }
         if (from == s.app || from in AppWords.CHOOSERS) when (event.eventType) {
             AccessibilityEvent.TYPE_VIEW_CLICKED -> reader.target(event, screen)?.let { target ->
@@ -272,9 +308,26 @@ class GuideService : AccessibilityService() {
             Cue.Done -> {
                 completing = true
                 val text = s.lesson.success.inLanguage(language)
-                overlay.show("✓  $text"); speak(text)
+                overlay.hide()
+                overlay.show("✓  $text")
                 handler.removeCallbacks(look); nextLook = Long.MAX_VALUE
-                handler.postDelayed({ if (session === s) { end(); Dikhao.finished(s.guide.lesson, s.alone, s.hints.count, s.guide.wrongTurns); openDikhao() } }, 1400)
+                val finish = Runnable {
+                    if (session === s && completing) {
+                        val stillHere = rootInActiveWindow?.packageName?.toString() == s.app
+                        end()
+                        Dikhao.finished(s.guide.lesson, s.alone, s.hints.count, s.guide.wrongTurns)
+                        if (stillHere) openDikhao()
+                    }
+                }
+                // Allow the final line to finish speaking. An unresponsive engine must not trap the learner.
+                handler.postDelayed(finish, 8000)
+                voice.say(text, language) { state ->
+                    if (state != Voice.State.Preparing && state != Voice.State.Speaking && session === s && completing) {
+                        handler.removeCallbacks(finish)
+                        val elapsed = SystemClock.elapsedRealtime() - clock
+                        handler.postDelayed(finish, maxOf(150, 1400 - elapsed))
+                    }
+                }
             }
             Cue.Lost -> {
                 end()
@@ -330,7 +383,10 @@ class GuideService : AccessibilityService() {
 
     private fun openDikhao() = startActivity(Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP))
 
-    override fun onInterrupt() { if (::voice.isInitialized) voice.stop() }
+    override fun onInterrupt() {
+        if (::voice.isInitialized) voice.stop()
+        said = ""
+    }
 
     override fun onDestroy() {
         running = null

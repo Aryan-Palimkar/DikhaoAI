@@ -25,6 +25,9 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
 import `in`.dikhao.app.core.ClockTimer
 import `in`.dikhao.app.phone.Voice
 import androidx.compose.foundation.Canvas
@@ -152,23 +155,55 @@ private fun AppIcon(app: String, size: Dp = 56.dp) {
 @Composable
 private fun VoicePreview(language: String, message: String, label: String) {
     val context = LocalContext.current
-    var state by remember(language) { mutableStateOf<Voice.State?>(null) }
+    val lifecycle = (context as? androidx.activity.ComponentActivity)?.lifecycle
+    var state by remember(language, message, Dikhao.slowSpeech) { mutableStateOf<Voice.State?>(null) }
+    var settingsMissing by remember { mutableStateOf(false) }
     var voice by remember { mutableStateOf<Voice?>(null) }
-    DisposableEffect(language, message) {
-        onDispose { voice?.close(); voice = null }
+    DisposableEffect(language, message, Dikhao.slowSpeech, Dikhao.speakAloud, lifecycle) {
+        fun release() {
+            voice?.close()
+            voice = null
+            state = null
+        }
+        val observer = androidx.lifecycle.LifecycleEventObserver { _, event ->
+            if (event == androidx.lifecycle.Lifecycle.Event.ON_PAUSE) release()
+        }
+        lifecycle?.addObserver(observer)
+        onDispose { lifecycle?.removeObserver(observer); release() }
     }
-    TextButton({
-        val reader = voice ?: Voice(context).also { voice = it }
-        reader.say(message, language, preview = true) { state = it }
-    }, Modifier.heightIn(min = 48.dp)) { Text(label, style = MaterialTheme.typography.bodyLarge) }
     fun words(hi: String, en: String) = if (language == "hi") hi else en
+    val playing = state == Voice.State.Preparing || state == Voice.State.Speaking
+    TextButton({
+        if (playing) {
+            voice?.stop()
+            state = null
+        } else {
+            settingsMissing = false
+            val reader = voice ?: Voice(context).also { voice = it }
+            reader.say(message, language, preview = true) { state = it }
+        }
+    }, Modifier.heightIn(min = 48.dp)) {
+        Text(if (playing) words("आवाज़ रोकें", "Stop playing") else label, style = MaterialTheme.typography.bodyLarge)
+    }
     val help = when (state) {
+        Voice.State.Preparing -> words("आवाज़ तैयार हो रही है…", "Getting the voice ready…")
+        Voice.State.Speaking -> words("सुनिए…", "Playing…")
         Voice.State.Muted -> words("आवाज़ सुनने के लिए मीडिया की आवाज़ बढ़ाइए।", "Raise media volume to hear the guide.")
         Voice.State.ScreenReader -> words("स्क्रीन रीडर चालू है। निर्देश पढ़ सकते हैं।", "Your screen reader can read the captions.")
         Voice.State.Unavailable -> words("इस भाषा की आवाज़ उपलब्ध नहीं है। निर्देश स्क्रीन पर दिखेंगे।", "No offline voice for this language. You can follow the captions.")
+        Voice.State.Finished -> words("फिर सुनने के लिए दोबारा दबाइए।", "Tap again to replay.")
         else -> null
     }
-    if (help != null) Text(help, style = MaterialTheme.typography.bodyMedium, color = Quiet)
+    if (help != null) Text(help, style = MaterialTheme.typography.bodyMedium, color = Quiet,
+        modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
+    if (state == Voice.State.Unavailable) {
+        TextButton({
+            voice?.close()
+            voice = null
+            settingsMissing = !Voice.installData(context)
+        }) { Body(words("फ़ोन में आवाज़ जोड़ें", "Install a voice on this phone"), Teal) }
+        if (settingsMissing) Body(words("सेटिंग में ‘टेक्स्ट टू स्पीच’ खोजिए।", "Search Settings for “Text-to-speech”."), Quiet)
+    }
 }
 
 @Composable
@@ -207,6 +242,11 @@ private fun Language() {
         Row(Modifier.fillMaxWidth().toggleable(Dikhao.speakAloud, role = Role.Switch, onValueChange = Dikhao::setSpeech).heightIn(min = 54.dp), verticalAlignment = Alignment.CenterVertically) {
             Text(if (hindi) "बोलकर समझाएँ" else "Read guidance aloud", Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge)
             Switch(Dikhao.speakAloud, null)
+        }
+        Row(Modifier.fillMaxWidth().toggleable(Dikhao.slowSpeech, role = Role.Switch, onValueChange = Dikhao::chooseSlowSpeech)
+            .heightIn(min = 54.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text(if (hindi) "धीरे बोलें" else "Speak more slowly", Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge)
+            Switch(Dikhao.slowSpeech, null)
         }
     }
 }
@@ -429,6 +469,8 @@ private fun Ready(lesson: Lesson) {
         }
         if (sample) Body(t("नमूना पाठ  •  ऑफ़लाइन", "Sample lesson  •  Offline"), Teal)
         Big(lesson.goal.inLanguage(Dikhao.language))
+        VoicePreview(Dikhao.language, lesson.goal.inLanguage(Dikhao.language),
+            t("काम का नाम सुनिए", "Hear the goal"))
         Panel {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
                 Mark(50.dp)

@@ -22,10 +22,17 @@ sealed interface Cue {
  */
 class Guide(
     taught: Lesson,
-    private val language: String,
+    language: String,
     /** Ways back that worked before, so the same wrong turn needs no waiting and no internet. */
     private val remembered: MutableMap<String, String> = mutableMapOf(),
 ) {
+    private var language = language
+    fun changeLanguage(to: String) {
+        if (to == language) return
+        interrupt()
+        language = to
+    }
+
     private class Place(val step: Int, val action: Action)
     private class WayBack(val target: Target?, val say: String, val goBack: Boolean, val resume: Int?, val from: String, val scroll: Boolean = false, val learnt: Pair<String, String>? = null) { var since = 0L }
 

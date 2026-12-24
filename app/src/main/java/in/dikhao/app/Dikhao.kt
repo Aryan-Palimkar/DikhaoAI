@@ -47,6 +47,13 @@ object Dikhao {
     var onlineHelp by mutableStateOf(false)
     var speakAloud by mutableStateOf(true); private set
 
+    var slowSpeech by mutableStateOf(false); private set
+
+    fun chooseSlowSpeech(enabled: Boolean) {
+        slowSpeech = enabled
+        context.getSharedPreferences("dikhao", 0).edit().putBoolean("slowSpeech", enabled).apply()
+    }
+
     fun setSpeech(enabled: Boolean) {
         speakAloud = enabled
         context.getSharedPreferences("dikhao", 0).edit().putBoolean("speak", enabled).apply()
@@ -58,6 +65,7 @@ object Dikhao {
         context = c.applicationContext
         folder = File(context.filesDir, "lessons").apply { mkdirs() }
         speakAloud = context.getSharedPreferences("dikhao", 0).getBoolean("speak", true)
+        slowSpeech = context.getSharedPreferences("dikhao", 0).getBoolean("slowSpeech", false)
         val saved = context.getSharedPreferences("dikhao", 0).getString("language", null)
         if (saved == null) page = Page.Language else language = saved
         lessons += folder.listFiles { f -> f.extension == "json" }.orEmpty().sortedByDescending { it.lastModified() }.mapNotNull { f -> runCatching { Lesson.fromJson(f.readText()) }.getOrNull() }

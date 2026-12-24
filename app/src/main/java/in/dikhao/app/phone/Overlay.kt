@@ -9,6 +9,7 @@ import android.graphics.PixelFormat
 import android.graphics.RectF
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
+import android.graphics.drawable.InsetDrawable
 import android.os.Build
 import android.os.SystemClock
 import android.text.Layout
@@ -28,7 +29,7 @@ import kotlin.math.sin
 
 /** The circle and caption over the real app, plus a few small buttons. Only those buttons can be touched. */
 class Overlay(private val service: AccessibilityService) {
-    class Button(val symbol: String, val name: String, val color: Int = INK, val press: () -> Unit)
+    class Button(val symbol: String, val name: String, val color: Int = INK, val icon: Int? = null, val press: () -> Unit)
 
     private val windows = service.getSystemService(WindowManager::class.java)
     private val dp = service.resources.displayMetrics.density
@@ -82,7 +83,10 @@ class Overlay(private val service: AccessibilityService) {
         barNames = list.map { it.name }
         val box = LinearLayout(service).apply { orientation = LinearLayout.VERTICAL }
         for (b in list) box.addView(TextView(service).apply {
-            text = b.symbol; contentDescription = b.name; textSize = 22f; gravity = Gravity.CENTER
+            text = b.symbol; contentDescription = b.name; gravity = Gravity.CENTER
+            textSize = if (b.symbol.length > 1) 17f else 22f
+            maxLines = 1
+            b.icon?.let { foreground = InsetDrawable(service.getDrawable(it), (14 * dp).toInt()) }
             setTextColor(Color.WHITE); typeface = Typeface.DEFAULT_BOLD
             background = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(b.color); setStroke((2 * dp).toInt(), Color.WHITE) }
             isClickable = true

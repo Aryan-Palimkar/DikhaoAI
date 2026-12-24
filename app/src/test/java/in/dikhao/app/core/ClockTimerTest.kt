@@ -97,6 +97,15 @@ class ClockTimerTest {
         assertNotEquals(Cue.Done, guide.look(running.copy(timerReadings = listOf(119)), 2500))
     }
 
+    @Test fun languageCanChangeMidEntryWithoutLosingTheNextButton() {
+        val screen = pad.copy(timerEntry = "000002")
+        assertEquals("Press '00'.", (guide.look(screen, 300) as Cue.Point).say)
+        guide.changeLanguage("hi")
+        val inHindi = guide.look(screen, 1200) as Cue.Point
+        assertEquals("00", inHindi.control.label)
+        assertTrue(inHindi.say.contains("दबाइए"))
+    }
+
     @Test fun newlyTaughtKeysDecideTheNextCue() {
         val steps = lesson.steps.toMutableList()
         steps[1] = steps[1].copy(actions = listOf(Action(false, Target("7", "timer_setup_digit_7", Role.KEY)), steps[1].actions.last()))
