@@ -44,7 +44,7 @@ Following the taught path, finding buttons, drawing the circle and speaking are 
 | Lesson sent to a phone in another language | Works on the emulator: contact and alarm taught in English, then done in the Hindi versions of the apps |
 | A real phone | Works on a OnePlus Nord CE6 (Android 16) with OnePlus's own Clock: taught, practised with a wrong turn, finished |
 | Send a photo to one person | Works in our own sample chat app: a wrong chat and a second person were both blocked, and the send button stayed covered through a pause. Not yet tried in WhatsApp. |
-| Gmail, Instagram and similar apps | Everyday button names are now understood. The AI made correct lessons from made-up recordings of both, but this is not yet tried in the real apps. |
+| Gmail, Instagram and similar apps | Everyday button names are now understood. The AI made correct lessons from made-up recordings of both. First tries in the real Instagram did not work well. The causes found were fixed and tested in our sample chat app, which now has the same difficulties, but not yet in Instagram again. |
 | Samsung, Xiaomi and other brands, a phone set to Hindi, WhatsApp | Not tested |
 | Wrong presses | Tried on the emulator in Contacts and Clock: wrong tab, wrong person, menu, wrong box, saving an empty form, wrong number, a list opened over the form, closing the form halfway, Home, and turning the phone |
 | Demo video | [1:49, silent](web/public/dikhao.mp4): a real recording of the app and the live AI on the emulator, partly sped up |

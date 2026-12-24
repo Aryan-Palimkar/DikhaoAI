@@ -14,6 +14,8 @@ data class Control(
     val symbol: Boolean = false,
     /** The name with anything private hidden. Only this may leave the phone. */
     val forAi: String = label,
+    /** Each text inside it, such as a name, a message and a time. Never leaves the phone. */
+    val within: List<String> = emptyList(),
 )
 
 data class Word(val text: String, val top: Int, val bottom: Int)
@@ -92,9 +94,14 @@ data class Target(val label: String, val id: String, val role: Role, val nth: In
     fun matches(c: Control) =
         if (label == NO_NAME) id.isNotEmpty() && id == c.id else label.equals(c.label, ignoreCase = true) && (id.isEmpty() || c.id.isEmpty() || id == c.id)
 
+    /** The same button with news added to its name, such as "Inbox" and "Inbox, 5 unread". */
+    fun almost(c: Control) = role == c.role && role != Role.KEY && role != Role.ITEM && Vocabulary.HIDDEN !in forAi && label != NO_NAME && (',' in label || ',' in c.label) &&
+        label.substringBefore(',').trim().let { it.length >= 3 && it.equals(c.label.substringBefore(',').trim(), true) }
+
     /** Null when it is missing, or when it is no longer clear which one is meant. */
     fun find(screen: Screen): Control? {
         val same = screen.controls.filter(::matches)
+        if (same.isEmpty()) return screen.controls.singleOrNull(::almost)
         return if (same.size == 1) same[0] else same.getOrNull(nth)
     }
 

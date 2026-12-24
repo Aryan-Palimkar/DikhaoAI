@@ -64,7 +64,7 @@ class Recorder(private val app: String, private val appName: String) {
             val o = JSONObject().put("id", "E${i + 1}")
             when (e) {
                 is Event.Tap -> o.put("kind", "tap").put("label", e.target.forAi).put("role", e.target.role.wire).put("symbol", e.target.symbol)
-                    .also { if (Vocabulary.HIDDEN in e.target.forAi) it.put("choice", if (isPerson(e.target, i)) "person" else "own") }
+                    .also { if (Vocabulary.HIDDEN in e.target.forAi) it.put("choice", if (who(i) != null) "person" else "own") }
                 is Event.Type -> o.put("kind", "type").put("label", e.target.forAi)
                 is Event.Missed -> o.put("kind", "missed")
                 is Event.Seen -> o.put("kind", "screen").put("title", e.screen.titleForAi)
@@ -89,21 +89,39 @@ class Recorder(private val app: String, private val appName: String) {
         data class Question(val ask: Words) : Draft
     }
 
+    private fun before(i: Int) = events.take(i).filterIsInstance<Event.Seen>().lastOrNull()?.screen
+
     /**
-     * Some apps report no presses at all. When a name from a list is the heading of the next screen, that is the one that was pressed.
-     * It must be certain: several hidden names look alike to the AI, and guessing could send something to the wrong person.
+     * The person or group that was chosen, when that is certain: a name in the row is the heading of the next page. The row may also show a
+     * message or a time, and the press may not have been reported at all. It must be certain, because several hidden names look alike to
+     * the AI, and guessing could send something to the wrong person.
      */
-    private fun settled(i: Int): Event {
+    private fun who(i: Int): Target? {
+        val screen = before(i) ?: return null
         val e = events[i]
-        if (e !is Event.Missed) return e
-        val before = events.take(i).filterIsInstance<Event.Seen>().last().screen
-        val row = before.controls.filter { it.role == Role.ITEM && Vocabulary.HIDDEN in it.forAi }.map { Target.of(it, before) }.singleOrNull { isPerson(it, i) }
-        return if (row != null) Event.Tap(row) else e
+        val rows = when {
+            e is Event.Tap && Vocabulary.HIDDEN in e.target.forAi -> listOf(e.target.find(screen) ?: Control(e.target.label, e.target.id, e.target.role, forAi = e.target.forAi))
+            e is Event.Missed -> screen.controls.filter { it.role == Role.ITEM && Vocabulary.HIDDEN in it.forAi }
+            else -> return null
+        }
+        val next = events.drop(i + 1).takeWhile { it is Event.Seen || it is Event.Missed }.filterIsInstance<Event.Seen>().map { it.screen }
+        val (row, name) = rows.mapNotNull { c -> c.names().firstOrNull { n -> next.any { it.isOnlyFor(n) == true } }?.let { c to it } }.distinctBy { it.second }.singleOrNull() ?: return null
+        return Target(name, row.id, row.role, forAi = Vocabulary.HIDDEN)
     }
 
-    /** She pressed a name, and the next screen was that person's. */
-    private fun isPerson(target: Target, i: Int) = Vocabulary.HIDDEN in target.forAi &&
-        events.drop(i + 1).takeWhile { it is Event.Seen || it is Event.Missed }.filterIsInstance<Event.Seen>().any { it.screen.isOnlyFor(target.label) == true }
+    /** One of a list was opened, but the phone did not say which. The page that came next has a private heading, as a chat or an album has. */
+    private fun choseFromList(i: Int): Boolean {
+        val screen = before(i) ?: return false
+        val next = events.drop(i + 1).takeWhile { it is Event.Seen }.filterIsInstance<Event.Seen>().firstOrNull { it.screen.controls.size >= 3 }?.screen ?: return false
+        return screen.controls.count { it.role == Role.ITEM && Vocabulary.HIDDEN in it.forAi } >= 3 && Vocabulary.HIDDEN in next.titleForAi &&
+            next.titleForAi.isNotEmpty() && next.title != screen.title && alike(pageOf(screen), pageOf(next)) < 0.5
+    }
+
+    private fun settled(i: Int): Event {
+        val e = events[i]
+        who(i)?.let { return Event.Tap(it) }
+        return if (e is Event.Missed && choseFromList(i)) Event.Tap(Target(Vocabulary.HIDDEN, "", Role.ITEM)) else e
+    }
 
     private fun tap(target: Target, i: Int): Action {
         val next = events.drop(i + 1).takeWhile { it is Event.Seen }.filterIsInstance<Event.Seen>().map { it.screen }
@@ -111,9 +129,14 @@ class Recorder(private val app: String, private val appName: String) {
         val before = earlier.lastOrNull()?.labels.orEmpty()
         val after = next.firstOrNull { it.controls.size >= 3 && alike(it.labels, before) < 0.8 }?.labels.orEmpty()
         val first = earlier.firstOrNull { it.controls.size >= 3 }
-        if (Vocabulary.HIDDEN in target.forAi && !isPerson(target, i)) return Action(false, target, any = true)
-        return Action(false, target, after, below = first?.canScroll == true && target.find(first) == null && target.find(earlier.last()) != null, tab = tabBefore(i).takeIf { target.role != Role.TAB })
+        val page = pageAt(i)
+        if (Vocabulary.HIDDEN in target.forAi && who(i) == null) return Action(false, target, any = true, page = page)
+        return Action(false, target, after, below = first?.canScroll == true && target.find(first) == null && target.find(earlier.last()) != null, tab = tabBefore(i).takeIf { target.role != Role.TAB }, page = page)
     }
+
+    /** All of the page the teacher saw before this, also what was scrolled past. */
+    private fun pageAt(i: Int): Set<String> = events.take(i).takeLastWhile { it is Event.Seen }.filterIsInstance<Event.Seen>().ifEmpty { events.take(i).filterIsInstance<Event.Seen>().takeLast(1) }
+        .flatMap { pageOf(it.screen) }.toSet()
 
     private fun tabBefore(i: Int): Target? {
         val screen = events.take(i).filterIsInstance<Event.Seen>().lastOrNull()?.screen ?: return null
@@ -134,7 +157,7 @@ class Recorder(private val app: String, private val appName: String) {
                         val control = before.controls.lastOrNull { it.forAi == pressed[eventId] } ?: return null
                         tap(Target.of(control, before), i)
                     }
-                    is Event.Type -> Action(true, e.target, tab = tabBefore(i))
+                    is Event.Type -> Action(true, e.target, tab = tabBefore(i), page = pageAt(i))
                     else -> return null
                 }
             }
