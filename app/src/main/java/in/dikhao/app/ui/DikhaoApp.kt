@@ -588,7 +588,7 @@ private fun Result(page: Page.Result) {
             Score(t("साथ में", "Together"), before, false, Modifier.weight(1f))
             Score(t("अब खुद", "Now alone"), page.wrongTurns, true, Modifier.weight(1f))
         } else if (page.wrongTurns > 0) Panel {
-            Body(t("${page.wrongTurns} बार रास्ता बदला, हर बार आप लौट आए।", if (page.wrongTurns == 1) "You took one wrong turn and found your way back." else "You took ${page.wrongTurns} wrong turns and found your way back each time."))
+            Body(t(if (page.wrongTurns == 1) "एक बार रास्ता बदला और आप लौट आए।" else "${page.wrongTurns} बार रास्ता बदला, हर बार आप लौट आए।", if (page.wrongTurns == 1) "You took one wrong turn and found your way back." else "You took ${page.wrongTurns} wrong turns and found your way back each time."))
         }
         if (page.alone) Body(if (page.hints == 0) t("बिना किसी संकेत के काम पूरा किया।", "You finished without any hints.") else t("इस बार ${page.hints} बार मदद ली।", if (page.hints == 1) "You used one hint." else "You used ${page.hints} hints."))
         var shown by rememberSaveable { mutableStateOf(0) }

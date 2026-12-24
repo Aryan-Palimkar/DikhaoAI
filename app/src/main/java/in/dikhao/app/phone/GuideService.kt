@@ -84,7 +84,7 @@ class GuideService : AccessibilityService() {
 
     private fun controls(s: Session) {
         val stop = Overlay.Button("✕", t("बंद करें", "Stop")) { end(); openDikhao() }
-        val pause = Overlay.Button("Ⅱ", t("रोकें", "Pause")) { pause(s); lookNow() }
+        val pause = Overlay.Button("Ⅱ", t("रोकें", "Pause")) { pause(s, keepCovers = true); lookNow() }
         when (s) {
             is Teaching -> {
                 val text = t("काम पूरा होने पर ✓ दबाइए।", "Show the task, then press ✓ to finish.")
@@ -137,9 +137,9 @@ class GuideService : AccessibilityService() {
     }
 
     /** No screen reads, speech, remembered recipient or pending rescue while interrupted. */
-    private fun pause(s: Session) {
+    private fun pause(s: Session, keepCovers: Boolean = false) {
         if (session !== s) return
-        overlay.hide()
+        overlay.hide(keepCovers)
         voice.stop()
         said = ""
         screen = null
@@ -159,8 +159,7 @@ class GuideService : AccessibilityService() {
                 if (session === s) {
                     paused = false
                     entered = false
-                    overlay.hide()
-                    // At once, so that a covered send button is not free for a moment.
+                    overlay.hide(keepCovers = true)
                     lookNow()
                 }
             },

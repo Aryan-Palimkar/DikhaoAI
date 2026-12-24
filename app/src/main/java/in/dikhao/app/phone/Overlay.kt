@@ -49,17 +49,19 @@ class Overlay(private val service: AccessibilityService) {
     fun clear() { picture?.let(windows::removeView); picture = null }
 
     private val shields = ArrayList<Pair<Control, View>>()
+    private var shieldPressed: () -> Unit = {}
 
     /** Covers buttons that must not be pressed yet. A press lands on the cover, which explains why. */
     fun cover(controls: List<Control>, name: String, pressed: () -> Unit) {
         fun at(c: Control) = listOf(c.left, c.top, c.right, c.bottom)
+        shieldPressed = pressed
         if (shields.map { at(it.first) } == controls.map(::at)) return
         uncover()
         for (c in controls) {
             val v = TextView(service).apply {
                 text = "✋"; textSize = 20f; gravity = Gravity.CENTER; contentDescription = name
                 background = GradientDrawable().apply { cornerRadius = 28 * dp; setColor(AMBER); setStroke((2 * dp).toInt(), Color.WHITE) }
-                setOnClickListener { pressed() }
+                setOnClickListener { shieldPressed() }
             }
             val place = window(maxOf(c.right - c.left, (48 * dp).toInt()), maxOf(c.bottom - c.top, (48 * dp).toInt()), 0).apply {
                 gravity = Gravity.TOP or Gravity.LEFT
@@ -77,7 +79,8 @@ class Overlay(private val service: AccessibilityService) {
         if (controls.none { it.label == t.label && it.left == t.left && it.top == t.top }) clear()
     }
 
-    fun hide() { clear(); uncover(); bar?.let(windows::removeView); bar = null; barNames = emptyList() }
+    /** With [keepCovers], a covered send button is never free, not even for a moment. */
+    fun hide(keepCovers: Boolean = false) { clear(); if (!keepCovers) uncover(); bar?.let(windows::removeView); bar = null; barNames = emptyList() }
 
     fun buttons(list: List<Button>) {
         if (bar != null && barNames == list.map { it.name }) return
@@ -193,7 +196,7 @@ class Overlay(private val service: AccessibilityService) {
             val extra = if (thinking || back || scroll) 34 * dp else 0f
             val dots = if (progress != null) 20 * dp else 0f
             val tall = text.height + extra + dots
-            val top = if (t == null) height * 0.24f else CaptionPlace.top(t, around, from, to, tall + 2 * pad, height, origin[1], dp) + pad
+            val top = CaptionPlace.top(t, around, from, to, tall + 2 * pad, height, origin[1], dp) + pad
             fill.color = if (thinking) AMBER else INK
             canvas.drawRoundRect(RectF(from, top - pad, to, top + tall + pad), 22 * dp, 22 * dp, fill)
             // A light edge, or it disappears on a dark app.

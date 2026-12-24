@@ -32,11 +32,16 @@ data class Screen(
     val height: Int = 0,
     val timerEntry: String? = null,
     val timerReadings: List<Int> = emptyList(),
+    /** Something of the app, such as a list, lies over this page. What it covers is not in [controls]. */
+    val floating: Boolean = false,
+    /** Send buttons that are partly covered. They can still be pressed at the edge, so they still count. */
+    val halfHiddenSend: List<Control> = emptyList(),
 ) {
     /** Changes when the person reaches a different screen, but not when a clock ticks. */
     val shape: String get() = steady(titleForAi) + controls.joinToString("|") { it.id + (if (it.role == Role.KEY) it.label else steady(it.forAi)) + it.on }
 
-    val sendButtons: List<Control> get() = controls.filter { it.role != Role.ITEM && SEND.containsMatchIn(it.label) }
+    val sendButtons: List<Control> get() = controls.filter(::sends) + halfHiddenSend
+    fun sends(c: Control) = c.role != Role.ITEM && SEND.containsMatchIn(c.label)
 
     /**
      * Whether something sent from here goes to [name] and to nobody else. True or false when the screen says so, null when it does not.
@@ -64,6 +69,18 @@ data class Screen(
         val SEND = Regex("\\bsend\\b|भेज|पाठव", RegexOption.IGNORE_CASE)
         val MORE = Regex(",|&|\\+|\\band\\b|\\bothers?\\b|और|अन्य", RegexOption.IGNORE_CASE)
     }
+}
+
+/** Leaves out what lies under [over], because pressing there would press the thing on top. */
+fun Screen.under(over: List<Control>): Screen {
+    val hidden = controls.filter { c -> over.any { it.hides(c) } }
+    return copy(controls = controls - hidden.toSet(), floating = true, halfHiddenSend = hidden.filter(::sends))
+}
+
+private fun Control.hides(c: Control): Boolean {
+    val w = minOf(right, c.right) - maxOf(left, c.left)
+    val h = minOf(bottom, c.bottom) - maxOf(top, c.top)
+    return w > 0 && h > 0 && w.toLong() * h > (c.right - c.left).toLong() * (c.bottom - c.top) * 0.3
 }
 
 /** How alike two sets of buttons are, from 0 to 1. */

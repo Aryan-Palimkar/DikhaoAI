@@ -12,6 +12,7 @@ import `in`.dikhao.app.core.Screen
 import `in`.dikhao.app.core.Target
 import `in`.dikhao.app.core.Vocabulary
 import `in`.dikhao.app.core.Word
+import `in`.dikhao.app.core.under
 
 /** Turns Android's view of an app into a simple [Screen], removing private text on the way. */
 class ScreenReader(private val screenHeight: () -> Int) {
@@ -29,14 +30,24 @@ class ScreenReader(private val screenHeight: () -> Int) {
         val app = root.packageName?.toString().orEmpty()
         val nodes = Walk()
         nodes.visit(root, null)
+        val below = nodes.controls.toList()
         above.forEach { nodes.visit(it, null) }
+        val whole = Rect().also { root.getBoundsInScreen(it) }
+        // One that fills the whole screen is mostly see-through, so nothing can be said about what it covers.
+        val over = above.map { a -> Rect().also { a.getBoundsInScreen(it) } }
+            .filter { !it.isEmpty && it.width().toLong() * it.height() < whole.width().toLong() * whole.height() * 0.85 }
+            .map { Control("", left = it.left, top = it.top, right = it.right, bottom = it.bottom) }
         val title = nodes.texts.filter { it.second.bottom < screenHeight() * 0.25 }.minByOrNull { it.second.top }?.first ?: ""
-        return Screen(
+        val all = Screen(
             app, clean(title), nodes.controls.map { c -> c.copy(label = c.label.replace(SPACES, " ").trim().take(60), forAi = clean(c.label).let { if (c.role == Role.KEY) it else safe(it, app) }) },
             nodes.texts.map { clean(it.first) }.filter { it.isNotEmpty() && it != title }.distinct(), nodes.scrolls,
             safe(clean(title), app), nodes.texts.map { safe(clean(it.first), app) }.filter { it.isNotEmpty() && it != Vocabulary.HIDDEN }.distinct(),
             nodes.words, screenHeight(), nodes.timerEntry, nodes.timerReadings,
         )
+        if (over.isEmpty()) return all
+        // Only what belongs to the page itself can be covered, not what is in the list on top.
+        val page = all.copy(controls = all.controls.take(below.size)).under(over)
+        return page.copy(controls = page.controls + all.controls.drop(below.size))
     }
 
     /** Which control an event came from. Prefers how it looked just before the tap, since a tap can rename a button. */

@@ -292,6 +292,40 @@ class GuideTest {
         assertEquals(0, g.wrongTurns)
     }
 
+    @Test fun neverCirclesAButtonUnderAnOpenList() {
+        fun at(label: String, role: Role, t: Int, right: Int = 900) = Control(label, "", role, 100, t, right, t + 100)
+        val page = Screen("c", "Create contact", listOf(at("Save", Role.BUTTON, 0), at("First name", Role.FIELD, 300), at("Phone", Role.FIELD, 900)), canScroll = true)
+        val covered = page.under(listOf(Control("", "", Role.BUTTON, 100, 200, 550, 800)))
+        assertEquals(listOf("Save", "Phone"), covered.controls.map { it.label })
+        point(people()); g.onTap(t("Create contact"), now); point(page); g.onTap(t("Mobile"), now)
+        val cue = look(covered.copy(controls = covered.controls + b("Home") + b("Work")), 1500)
+        assertFalse(cue.toString(), cue is Cue.Point || cue == Cue.Scroll)
+    }
+
+    @Test fun aHalfHiddenSendButtonStillCounts() {
+        val chat = Screen("w", "", listOf(Control("Send", "", Role.BUTTON, 0, 0, 100, 100)))
+        assertEquals(1, chat.under(listOf(Control("", "", Role.BUTTON, 0, 0, 100, 50))).sendButtons.size)
+    }
+
+    @Test fun theAiExplainsASmallQuestionIfItMay() {
+        val asks = Screen("c", "", listOf(b("Discard"), b("Save")))
+        fun lost(help: Boolean) = Guide(contact.copy(aiHelp = help), "hi").run { look(form(), 1000); onTap(t("Create contact"), 1000); look(form(), 1500); onTap(t("Cancel"), 1600); look(asks, 2600) }
+        assertEquals(Cue.AskAi, lost(true))
+        assertTrue((lost(false) as Cue.Say).goBack)
+    }
+
+    @Test fun doesNotRememberAdviceSheDidNotFollow() {
+        val ways = mutableMapOf<String, String>()
+        val asks = Screen("c", "", listOf(b("Discard"), b("Save")))
+        fun lost() = Guide(contact.copy(aiHelp = true), "hi", ways).apply { look(form(), 1000); onTap(t("Create contact"), 1000); look(form(), 1500); onTap(t("Cancel"), 1600) }
+        val first = lost()
+        assertEquals(Cue.AskAi, first.look(asks, 2600)); first.request(asks)
+        first.onAnswer(answer("popup", "tap", 2, 2), asks, asks)
+        assertEquals("Save", (first.look(asks, 2700) as Cue.Point).control.label)
+        first.look(form(), 3500)
+        assertEquals("she pressed Back instead", Cue.AskAi, lost().look(asks, 2600))
+    }
+
     @Test fun saysWhereSheIsBeforeWhatToDo() {
         point(people()); g.onTap(t("Organize", Role.TAB), now)
         assertEquals("यह 'Organize' है। कोई बात नहीं। 'Contacts' दबाइए।", point(organize()).say)

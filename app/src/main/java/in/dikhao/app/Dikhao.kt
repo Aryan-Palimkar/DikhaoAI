@@ -113,7 +113,7 @@ object Dikhao {
     fun understand(recorder: Recorder, app: String) {
         val request = recorder.request(listOf("hi", "en"))
         recording = Recording(recorder, app, request)
-        page = Page.Consent(app, readable(request), request.getJSONArray("events").objects().count { it.getString("kind") in setOf("tap", "type") })
+        page = Page.Consent(app, readable(request), request.getJSONArray("events").objects().count { it.getString("kind") != "screen" })
     }
 
     fun askAgain() {
@@ -228,7 +228,7 @@ object Dikhao {
             }?.ifBlank { null }
             // A screen that changed by itself was nobody's doing.
             if (step == null && left == null || label == null) null
-            else Noticed(if (label.startsWith("[")) t("निजी नाम छिपाया", "private, hidden") else label, step, left?.let { words(it.getJSONObject("reason")) }.orEmpty())
+            else Noticed(if (label.startsWith("[")) t("निजी नाम छिपाया", "private, hidden") else label.replace("[private]", "…"), step, left?.let { words(it.getJSONObject("reason")) }.orEmpty())
         }.fold(emptyList()) { all, n -> if (all.lastOrNull()?.let { it.label == n.label && it.step == n.step } == true) all else all + n }
     }
 

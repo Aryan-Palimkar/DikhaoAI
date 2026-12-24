@@ -251,7 +251,9 @@ class Guide(
             return Cue.Point(tab.find(screen)!!, quickly(tab.label, screen), null)
         }
         // She pressed something that opened another page. The way back to a page she has just been on is known, so nobody has to be asked.
-        if (astray && lastRole != Role.KEY) wayHome(screen)?.let { return it }
+        // A small question, such as "Your changes have not been saved", is worth explaining, so the AI reads that one if it may.
+        val question = lesson.aiHelp == true && screen.controls.size in 1..4
+        if (astray && lastRole != Role.KEY && !question) wayHome(screen)?.let { return it }
         if (astray) return if (isHome(screen) && lastRole != Role.KEY) Cue.Wait else askAi(screen, now)
 
         val before = at
@@ -295,7 +297,7 @@ class Guide(
         val rightScreen = !lesson.borrowed && path.any { it !== place && it.action.target.role != Role.TAB && it.action.target.find(screen) != null }
         val missing = now - (missingSince ?: now)
         if (screen.canScroll && place.action.below && now - steadySince < SCROLLING && missingFor(now) >= SETTLE) return Cue.Scroll
-        if (screen.canScroll && rightScreen && missing >= PATIENCE && missing < SCROLLING) return Cue.Scroll
+        if (screen.canScroll && rightScreen && !screen.floating && missing >= PATIENCE && missing < SCROLLING) return Cue.Scroll
         // The same, when the phone did not report the press. A small pop-up is left to the AI, which can read what it says.
         if (!lesson.borrowed && !rightScreen && screen.controls.size >= 5 && missingFor(now) >= STEADY && now - steadySince >= STEADY) wayHome(screen)?.let { return it }
         return waitThenAsk(screen, now)
@@ -435,6 +437,7 @@ class Guide(
     }
 
     private fun here(screen: Screen): String {
+        if (screen.floating) return if (language == "hi") "ऊपर कुछ और खुल गया है। " else "Something opened on top. "
         val name = (screen.controls.singleOrNull { it.role == Role.TAB && it.on && it.forAi != home?.controls?.singleOrNull { h -> h.role == Role.TAB && h.on }?.forAi }?.forAi ?: screen.titleForAi)
         if (name.isEmpty() || name.length > 24 || Vocabulary.HIDDEN in name || name == Target.NO_NAME) return ""
         return if (language == "hi") "यह '$name' है। " else "This is '$name'. "
@@ -483,8 +486,8 @@ class Guide(
     }
 
     private fun resume(step: Int?, tapped: Target?) {
-        // It worked, so remember it.
-        wayBack?.learnt?.let { (screen, answer) -> remembered[screen] = answer }
+        // It worked, so remember it. If she got back without pressing what was suggested, it proves nothing.
+        wayBack?.takeIf { it.target == null || tapped != null }?.learnt?.let { (screen, answer) -> remembered[screen] = answer }
         asking = null
         leftHome = false
         wayBack = null
