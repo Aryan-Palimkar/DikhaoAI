@@ -173,7 +173,7 @@ export function cleanRescueRequest(body) {
   need(whole(body.current, 1, body.steps.length), 'current must be a step number')
   const s = body.screen
   need(Array.isArray(s?.controls) && s.controls.length <= 60, 'screen.controls must hold up to 60 items')
-  const steps = body.steps.map((x, i) => ({ step: i + 1, do: cleanText(x?.say, 160), controls: texts(x?.controls, 8) }))
+  const steps = body.steps.map((x, i) => ({ step: i + 1, do: cleanText(x?.say, 160), controls: texts(x?.controls, 8), ...(body.otherPhone === true && x?.types === true && { types: true }) }))
   const risky = (label) => RISKY.test(label) && !steps.some((x) => x.controls.includes(label))
   return {
     app: cleanText(body.app, 40),
@@ -182,6 +182,7 @@ export function cleanRescueRequest(body) {
     steps,
     current: body.current,
     practised: body.practised === true,
+    ...(body.otherPhone === true && { other_phone: true }),
     ...(body.oldResult === true && { old_result: true }),
     recent: texts(body.recent, 6),
     screen: {
@@ -201,7 +202,7 @@ export function cleanRescueRequest(body) {
   }
 }
 
-export const rescueSchema = (locale) => ({
+export const rescueSchema = (locale, otherPhone = false) => ({
   type: 'object',
   properties: {
     compare: { type: 'string', description: 'In English: the value and state the goal needs, then the value and state on this screen, and whether they match exactly, including the unit' },
@@ -209,9 +210,10 @@ export const rescueSchema = (locale) => ({
     do: { type: 'string', enum: ['tap', 'type', 'scroll', 'go_back', 'nothing'] },
     control: { type: 'integer', description: 'The n of the control to tap or type in, or 0' },
     resume: { type: 'integer', description: 'The step number to continue from once this is done' },
+    ...(otherPhone && { does_step: { type: 'integer', description: 'The taught step that pressing this control completes on this phone, or 0 if it completes none' }, also: { type: 'array', description: 'Later taught steps whose button or field is already on this screen too', items: { type: 'object', properties: { does_step: { type: 'integer' }, control: { type: 'integer' } }, required: ['does_step', 'control'] } } }),
     say: { type: 'string', description: `One or two short spoken sentences to the learner in ${LOCALES[locale]}` },
   },
-  required: ['compare', 'what', 'do', 'control', 'resume', 'say'],
+  required: ['compare', 'what', 'do', 'control', 'resume', ...(otherPhone ? ['does_step', 'also'] : []), 'say'],
 })
 
 // Dikhao never points at these unless the family member's own lesson includes that button.
@@ -233,13 +235,51 @@ export function tidyRescue(answer, request) {
   // Pressing a taught button means being at its step, whatever number the AI gave.
   const taught = control && request.steps.filter((s) => s.controls.includes(control.label)).sort((a, b) => Math.abs(a.step - request.current) - Math.abs(b.step - request.current))[0]
   if (taught) answer.resume = taught.step
+  if (request.other_phone && answer) {
+    if (!control && ['tap', 'type'].includes(answer.do)) Object.assign(answer, { what: 'not_sure', do: 'nothing', control: 0 })
+    const presses = answer.do === 'tap' || answer.do === 'type'
+    if (!presses) answer.does_step = 0
+    // "Fine, and then go on from the next step" says the same thing as "this does the current step".
+    else if (!answer.does_step && answer.what === 'on_track' && answer.resume === request.current + 1) answer.does_step = request.current
+    // A button with another value or of another kind is no match. Saying so at once is better than a long wait for a second opinion.
+    if (answer.does_step && matchProblems(answer, request).length)
+      Object.assign(answer, { what: 'not_sure', do: 'nothing', control: 0, does_step: 0, say: { hi: 'यह बटन मुझे यहाँ नहीं मिल रहा।', en: 'I cannot find that button here.', mr: 'ते बटण मला इथे सापडत नाही.' }[request.locale] })
+    answer.resume = answer.does_step || request.current
+    // Extra matches are a bonus. A doubtful one is dropped, not a reason to reject the answer.
+    const seen = new Set([answer.control])
+    answer.also = (answer.does_step && Array.isArray(answer.also) ? answer.also : []).filter((a) => {
+      const ok = a.does_step > answer.does_step && request.screen.controls[a.control - 1] && !request.screen.controls[a.control - 1].avoid && !seen.has(a.control) && !matchProblems({ ...a, do: 'tap' }, request).length
+      if (ok) seen.add(a.control)
+      return ok
+    })
+  }
   // "All fine, nothing to do" after the last step means finished. The phone still checks this itself.
   if (answer?.what === 'on_track' && answer.do === 'nothing' && request.practised && request.current === request.steps.length) answer.what = 'finished'
   return answer
 }
 
-export function rescueProblems(answer, request) {
+const DEVANAGARI = '०१२३४५६७८९'
+/** The numbers in a name, so that "6 o'clock" and "०६ बजे" agree. */
+const numbers = (text) => (String(text).replace(/[०-९]/g, (d) => DEVANAGARI.indexOf(d)).match(/\d+/g) ?? []).map(Number).join()
+
+/** A step taught on another phone may only become a button of the same kind, with the same value. */
+function matchProblems(answer, request) {
+  const { does_step: step } = answer
+  const c = request.screen.controls[answer.control - 1]
+  if (!Number.isInteger(step) || step < 0 || step > request.steps.length) return ['does_step is not a step']
+  if (!step) return answer.what === 'on_track' && ['tap', 'type'].includes(answer.do) ? ['if the control does a taught step, give it in does_step; if it is an extra button on this phone, use wrong_place or popup'] : []
+  if (!c) return []
+  const taught = request.steps[step - 1]
   const out = []
+  if (c.label.startsWith('[')) out.push('a hidden name cannot stand for a taught step')
+  if (taught.types && c.role !== 'field') out.push(`step ${step} is typing, so it needs a field`)
+  if (!taught.types && c.role === 'field') out.push(`step ${step} is a press, not typing`)
+  if (taught.controls.length && !taught.controls.some((t) => numbers(t) === numbers(c.label))) out.push(`step ${step} is "${taught.controls.join(', ')}", but "${c.label}" has another value`)
+  return out
+}
+
+export function rescueProblems(answer, request) {
+  const out = request.other_phone ? matchProblems(answer ?? {}, request) : []
   const { controls } = request.screen
   if (!answer?.say?.trim() || answer.say.length > 260) out.push('say is missing or too long')
   if (BLAME.test(answer?.say)) out.push('say blames the learner; describe where they are instead')

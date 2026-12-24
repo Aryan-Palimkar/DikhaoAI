@@ -14,6 +14,8 @@ Show me once. Let me try. Help me when I get stuck.
 5. **Get rescued.** If the learner opens the wrong thing or a pop-up appears, the AI reads the screen they are on and shows the way back. Nobody has to teach the mistakes.
 6. **Try alone.** The next attempt has no hints unless they ask or get stuck.
 
+**Teach on one phone, learn on another.** A lesson can be sent as a file. On a phone with other button names or another language, the AI matches each step to that phone's own buttons once, and the phone remembers them.
+
 The learner makes every tap. Dikhao never taps for them.
 
 ## Where the AI is
@@ -22,6 +24,7 @@ The learner makes every tap. Dikhao never taps for them.
 |---|---|---|---|
 | Lesson | Buttons pressed and screens seen, in order | Goal, steps, reasons, what to leave out, and which button was pressed when Android did not report it | Every step must match something that really happened. If the task looks unfinished, it asks. |
 | Rescue | The lesson and the buttons now on the screen | What happened, what to press, what to say | The button must be on the screen and match the words. It never points to Delete, Pay or Send unless that was taught. |
+| Match | A lesson from another phone, and the buttons on this one | Which button does each step here | A number must stay the same number, and typing must stay typing. If nothing fits, it says so. |
 
 Following the taught path, finding buttons, drawing the circle and speaking are ordinary phone code. They work offline, with a simpler way back when the AI cannot be reached.
 
@@ -34,6 +37,7 @@ Following the taught path, finding buttons, drawing the circle and speaking are 
 | Record, AI lesson, review, guided practice, AI rescue | Works on an Android 15 emulator: saving a contact, setting a timer, setting an alarm, making text bigger, taking a photo (recording only) and calling a number |
 | Try alone, and practice without the AI | Timer task finished on the emulator with the AI switched off |
 | Hindi and English app | Built. Only Hindi has been tried. |
+| Lesson sent to a phone in another language | Works on the emulator: contact and alarm taught in English, then done in the Hindi versions of the apps |
 | Real phones, other brands, a phone set to Hindi | Not tested |
 | Hosted AI server and public demo | Not built |
 
@@ -65,6 +69,7 @@ Needs Java 17+, Node 22+, the Android SDK (platform 36, build tools 36.0.0) and 
 - The AI gets button names and short text from the screen. It never gets screenshots or what was typed.
 - In personal apps such as Contacts and Phone, only the app's own fixed words are sent, such as "Save". Names, messages and dialled numbers stay on the phone.
 - In Clock and Settings, short on-screen text is sent, without long numbers or email addresses. Practise with made-up details.
+- A lesson sent to another phone holds only its steps and button names. Lessons about one person or chat cannot be sent, and a lesson from elsewhere is checked and shown before it is kept.
 - Google may use data sent on Gemini's free plan to improve its products.
 
 ## Built with

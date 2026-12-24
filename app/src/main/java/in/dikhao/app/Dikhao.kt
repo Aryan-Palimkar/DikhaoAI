@@ -1,6 +1,7 @@
 package `in`.dikhao.app
 
 import android.content.Context
+import android.net.Uri
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
@@ -11,6 +12,7 @@ import `in`.dikhao.app.core.inLanguage
 import `in`.dikhao.app.core.words
 import `in`.dikhao.app.phone.Ai
 import `in`.dikhao.app.phone.GuideService
+import `in`.dikhao.app.phone.OtherPhones
 import org.json.JSONObject
 import java.io.File
 import java.util.UUID
@@ -21,7 +23,9 @@ sealed interface Page {
     data class Access(val then: Page) : Page
     data object ChooseApp : Page
     data object Thinking : Page
-    data class Review(val lesson: Lesson, val sent: String) : Page
+    /** [sent] is what the AI received, or null when the lesson came from another phone. */
+    data class Review(val lesson: Lesson, val sent: String?) : Page
+    data class Message(val title: String, val text: String) : Page
     data class Problem(val text: String, val app: String?) : Page
     data class Ready(val lesson: Lesson) : Page
     data class Result(val lesson: Lesson, val alone: Boolean, val hints: Int, val wrongTurns: Int) : Page
@@ -80,6 +84,24 @@ object Dikhao {
                 null -> Page.Problem(t("अभी AI से बात नहीं हो पाई। इंटरनेट देखकर फिर से कोशिश कीजिए।", "The AI could not be reached. Check the internet and try again."), null)
             }
         }
+    }
+
+    fun open(file: Uri) {
+        val inUse = page is Page.Language
+        val next = when (val o = OtherPhones.open(context, file)) {
+            is OtherPhones.Opened.Ready -> Page.Review(o.lesson, null)
+            is OtherPhones.Opened.NoSuchApp -> Page.Message(t("यह ऐप इस फ़ोन में नहीं है", "This phone does not have that app"), t("यह पाठ ${o.name} के लिए है। पहले वह ऐप लगाइए, फिर पाठ खोलिए।", "This lesson is for ${o.name}. Install that app first, then open the lesson."))
+            OtherPhones.Opened.NotALesson -> Page.Message(t("यह पाठ नहीं खुला", "This lesson could not be opened"), t("यह फ़ाइल दिखाओ का पाठ नहीं है, या इसमें कुछ ऐसा है जो सुरक्षित नहीं।", "This file is not a Dikhao lesson, or it asks for something unsafe."))
+        }
+        if (inUse) afterLanguage = next else page = next
+    }
+    /** Where to go once a new user has chosen a language. */
+    var afterLanguage: Page = Page.Home
+
+    fun send(lesson: Lesson, from: Context) {
+        val share = OtherPhones.send(context, lesson, language)
+        if (share != null) from.startActivity(share)
+        else page = Page.Message(t("यह पाठ नहीं भेज सकते", "This lesson cannot be sent"), t("यह किसी एक नाम या चैट के लिए है। वह दूसरे फ़ोन पर नहीं होगी।", "It is for one particular person or chat, which another phone will not have."))
     }
 
     fun askAgain() { recording?.let { understand(it, "") } }

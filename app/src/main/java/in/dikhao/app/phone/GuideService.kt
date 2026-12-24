@@ -87,7 +87,11 @@ class GuideService : AccessibilityService() {
     }
 
     private fun end() {
-        (session as? Learning)?.let { Dikhao.remember(it.lesson, it.ways) }
+        (session as? Learning)?.let {
+            Dikhao.remember(it.lesson, it.ways)
+            // Keep whatever was matched to this phone, even if she stopped halfway.
+            if (it.guide.lesson != it.lesson) Dikhao.save(it.guide.lesson)
+        }
         session = null; screen = null; said = ""; awaySince = null; hiddenSince = null
         handler.removeCallbacksAndMessages(null); nextLook = Long.MAX_VALUE
         overlay.hide(); voice.stop(); reader.forget()
@@ -190,19 +194,20 @@ class GuideService : AccessibilityService() {
                 val text = s.lesson.success.inLanguage(language)
                 overlay.show("✓  $text"); speak(text)
                 handler.removeCallbacks(look); nextLook = Long.MAX_VALUE
-                handler.postDelayed({ if (session === s) { end(); Dikhao.finished(s.lesson, s.alone, s.hints, s.guide.wrongTurns); openDikhao() } }, 4500)
+                handler.postDelayed({ if (session === s) { end(); Dikhao.finished(s.guide.lesson, s.alone, s.hints, s.guide.wrongTurns); openDikhao() } }, 4500)
             }
             Cue.Lost -> {
                 val text = t("चलिए, यह काम फिर से शुरू करते हैं।", "Let's start this again from the beginning.")
                 overlay.show(text); speak(text)
                 handler.removeCallbacks(look); nextLook = Long.MAX_VALUE
-                handler.postDelayed({ if (session === s) practise(s.lesson, s.alone) }, 3500)
+                handler.postDelayed({ if (session === s) practise(s.guide.lesson, s.alone) }, 3500)
             }
         }
     }
 
     private fun askAi(s: Learning, asked: Screen) {
-        val text = t("कोई बात नहीं, मैं देख रही हूँ…", "That's okay, let me look…")
+        val text = if (s.guide.isMatching) t("इस फ़ोन पर सही बटन ढूँढ रही हूँ…", "Finding the right button on this phone…")
+        else t("कोई बात नहीं, मैं देख रही हूँ…", "That's okay, let me look…")
         val request = s.guide.request(asked)
         if (s.guide.isGuessing) lookIn(0)
         else {

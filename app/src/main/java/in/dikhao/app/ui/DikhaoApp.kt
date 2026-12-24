@@ -3,6 +3,8 @@ package `in`.dikhao.app.ui
 import android.content.Intent
 import android.provider.Settings
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
@@ -75,6 +77,7 @@ fun DikhaoApp() = DikhaoTheme {
                 Page.Thinking -> Thinking()
                 is Page.Review -> Review(page)
                 is Page.Problem -> Problem(page)
+                is Page.Message -> Message(page)
                 is Page.Ready -> Ready(page.lesson)
                 is Page.Result -> Result(page)
             }
@@ -133,7 +136,7 @@ private fun Language() = PageFrame {
     Big("दिखाओ")
     Body("अपनी भाषा चुनिए\nChoose your language", Quiet)
     for ((code, name) in listOf("hi" to "हिन्दी", "en" to "English")) Surface(
-        onClick = { Dikhao.choose(code); Dikhao.page = Page.Home }, shape = RoundedCornerShape(20.dp), color = Color.White, border = BorderStroke(2.dp, Line), modifier = Modifier.fillMaxWidth(),
+        onClick = { Dikhao.choose(code); Dikhao.page = Dikhao.afterLanguage; Dikhao.afterLanguage = Page.Home }, shape = RoundedCornerShape(20.dp), color = Color.White, border = BorderStroke(2.dp, Line), modifier = Modifier.fillMaxWidth(),
     ) { Text(name, Modifier.padding(24.dp), style = MaterialTheme.typography.headlineMedium) }
 }
 
@@ -142,6 +145,7 @@ private fun Home() = PageFrame(actions = {
     val teach = { Dikhao.page = if (Dikhao.connected) Page.ChooseApp else Page.Access(Page.ChooseApp) }
     if (Dikhao.lessons.isEmpty()) Main(t("काम दिखाएँ", "Show a task"), teach) else Second(t("नया काम दिखाएँ", "Show a new task"), teach)
 }) {
+    val open = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { if (it != null) Dikhao.open(it) }
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
         Mark(40.dp); Spacer(Modifier.width(10.dp))
         Text("दिखाओ", Modifier.weight(1f), style = MaterialTheme.typography.titleLarge)
@@ -165,6 +169,12 @@ private fun Home() = PageFrame(actions = {
             }
         }
     }
+    TextButton({ open.launch(arrayOf("application/json", "application/octet-stream", "text/*")) }) { Text(t("भेजा हुआ पाठ खोलें", "Open a lesson sent to you"), style = MaterialTheme.typography.bodyLarge) }
+}
+
+@Composable
+private fun Message(page: Page.Message) = PageFrame(actions = { Main(t("ठीक है", "OK")) { Dikhao.cancel() } }) {
+    Spacer(Modifier.size(24.dp)); Mark(72.dp); Big(page.title); Body(page.text)
 }
 
 @Composable
@@ -229,17 +239,22 @@ private fun Review(page: Page.Review) {
     val language = Dikhao.language
     PageFrame(actions = {
         Main(t("सही है, पाठ रखें", "Looks right, keep it")) { Dikhao.save(lesson); Dikhao.page = Page.Ready(lesson) }
-        Second(t("फिर से दिखाएँ", "Show it again")) { Dikhao.teach(lesson.app) }
+        if (page.sent != null) Second(t("फिर से दिखाएँ", "Show it again")) { Dikhao.teach(lesson.app) } else Second(t("नहीं चाहिए", "No thanks")) { Dikhao.cancel() }
     }) {
-        Text(t("AI ने यह समझा", "This is what the AI understood"), style = MaterialTheme.typography.bodyLarge, color = Teal)
+        Text(if (page.sent != null) t("AI ने यह समझा", "This is what the AI understood") else t("किसी ने यह पाठ भेजा है", "Someone sent you this lesson"), style = MaterialTheme.typography.bodyLarge, color = Teal)
         Row(verticalAlignment = Alignment.CenterVertically) { AppIcon(lesson.app); Spacer(Modifier.width(14.dp)); Text(lesson.goal.inLanguage(language), style = MaterialTheme.typography.headlineMedium) }
         lesson.steps.forEachIndexed { i, s -> Numbered(i + 1, s.say.inLanguage(language), s.why.inLanguage(language)) }
         if (lesson.leftOut.isNotEmpty()) Panel {
             Text(t("यह पाठ में नहीं रखा", "Left out of the lesson"), style = MaterialTheme.typography.titleLarge)
             for (x in lesson.leftOut) Text(x.inLanguage(language), style = MaterialTheme.typography.bodyMedium)
         }
-        TextButton({ details = !details }) { Text(t("AI को क्या भेजा गया?", "What was sent to the AI?"), style = MaterialTheme.typography.bodyLarge) }
-        if (details) Text(page.sent, style = MaterialTheme.typography.bodyMedium, color = Quiet)
+        if (page.sent == null) Panel {
+            Body(t("इसे तभी रखें जब भेजने वाले को आप जानते हों।", "Keep it only if you know who sent it."))
+            Text(t("इस फ़ोन के बटन अलग हो सकते हैं। पहली बार में AI उन्हें पहचानेगा, इसलिए इंटरनेट चालू रखिए।", "This phone's buttons may be different. The AI will recognise them the first time, so keep the internet on."), style = MaterialTheme.typography.bodyMedium)
+        } else {
+            TextButton({ details = !details }) { Text(t("AI को क्या भेजा गया?", "What was sent to the AI?"), style = MaterialTheme.typography.bodyLarge) }
+            if (details) Text(page.sent, style = MaterialTheme.typography.bodyMedium, color = Quiet)
+        }
     }
 }
 
@@ -263,6 +278,8 @@ private fun Ready(lesson: Lesson) {
         Spacer(Modifier.size(12.dp)); AppIcon(lesson.app, 84.dp)
         Big(lesson.goal.inLanguage(Dikhao.language))
         Body(t("मैं ${lesson.appName} खोलूँगी। जहाँ गोला दिखे, वहाँ दबाइए। कुछ और खुल जाए तो घबराइए मत, मैं रास्ता बता दूँगी।", "I will open ${lesson.appName}. Press where you see the circle. If something else opens, don't worry, I will show you the way back."), Quiet)
+        val context = LocalContext.current
+        TextButton({ Dikhao.send(lesson, context) }) { Text(t("दूसरे फ़ोन पर भेजें", "Send to another phone"), style = MaterialTheme.typography.bodyLarge) }
         TextButton({ if (asking) Dikhao.delete(lesson) else asking = true }) { Text(if (asking) t("पक्का हटाएँ? फिर से दबाइए", "Sure? Press again to delete") else t("यह पाठ हटाएँ", "Delete this lesson"), style = MaterialTheme.typography.bodyMedium, color = Quiet) }
     }
 }

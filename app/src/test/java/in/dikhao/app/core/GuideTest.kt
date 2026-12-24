@@ -203,11 +203,11 @@ class GuideTest {
         for (f in listOf("First name", "Phone")) { g.onType(t(f, Role.FIELD), now); look(form(name = true, phone = f == "Phone"), 2000) }
         g.onTap(t("Save"), now)
         val tip = Screen("c", "", listOf(b("Close Popup Window")))
-        look(tip); assertEquals(Cue.AskAi, look(tip, 1300))
+        look(tip); assertEquals(Cue.AskAi, look(tip, 1600))
         ai(tip, "popup", "tap", 1, 4)
         point(tip); g.onTap(t("Close Popup Window"), now)
         val other = Screen("c", "", listOf(b("Something new")))
-        look(other); assertEquals(Cue.AskAi, look(other, 1300))
+        look(other); assertEquals(Cue.AskAi, look(other, 1600))
         ai(other, "finished", "nothing", 0, 4)
         assertTrue("every step was done and the AI agrees", g.finished)
     }
@@ -276,6 +276,115 @@ class GuideTest {
     @Test fun skipsATabThatIsAlreadyOpen() {
         val lesson = contact.copy(steps = listOf(Step(say("tab"), say(""), listOf(Action(false, t("Contacts", Role.TAB))))) + contact.steps)
         assertEquals("create", (Guide(lesson, "hi").look(people(), 1000) as Cue.Point).say)
+    }
+}
+
+class OtherPhoneTest {
+    private var now = 10_000L
+    private val sent = Shared.write(contact.copy(app = "com.example.contacts"), "contacts")!!
+    private val lesson = Shared.read(sent, "new")!!.lesson
+    private fun home() = Screen("s", "", listOf(b("खोजें"), b("संपर्क जोड़ें"), b("फ़ोन", Role.TAB), b("संपर्क", Role.TAB, on = true)))
+    private fun form(name: Boolean = false, phone: Boolean = false) = Screen("s", "", listOf(b("रद्द करें"), b("सेव करें"), b("नाम", Role.FIELD, filled = name), b("मोबाइल", Role.FIELD, filled = phone)))
+    private fun result() = Screen("s", "", listOf(b("कॉल"), b("मैसेज"), b("वीडियो"), b("बदलें")))
+    private fun Guide.at(s: Screen, wait: Long = 500): Cue { now += wait; return look(s, now) }
+    private fun Guide.ask(s: Screen, control: Int, does: Int, what: String = "on_track") {
+        at(s); assertEquals(Cue.AskAi, at(s, 1600))
+        assertTrue(request(s).getBoolean("otherPhone"))
+        onAnswer(JSONObject(mapOf("what" to what, "do" to if (control == 0) "nothing" else "tap", "control" to control, "resume" to maxOf(does, 1), "does_step" to does, "say" to "AI words $does")), s, s)
+    }
+    private fun practise(g: Guide) {
+        g.ask(home(), 2, 1); assertEquals("संपर्क जोड़ें", (g.at(home()) as Cue.Point).control.label); g.at(home())
+        g.onTap(t("संपर्क जोड़ें"), now)
+        g.ask(form(), 3, 2); g.at(form()); g.onType(t("नाम", Role.FIELD), now)
+        now += 2000; g.ask(form(name = true), 4, 3); g.at(form(name = true)); g.onType(t("मोबाइल", Role.FIELD), now)
+        now += 2000; g.ask(form(true, true), 2, 4); g.at(form(true, true)); g.onTap(t("सेव करें"), now)
+        g.ask(result(), 0, 0, "finished"); assertTrue(g.finished)
+    }
+
+    @Test fun aSharedLessonCarriesNothingPrivate() {
+        assertFalse("id" in JSONObject(sent).getJSONArray("steps").getJSONObject(0).keys().asSequence().toSet())
+        val person = contact.copy(steps = listOf(Step(say("x"), say(""), listOf(Action(false, Target("Sunita", "", Role.ITEM, forAi = "[private]"))))))
+        assertNull("points at one person", Shared.write(person, "contacts"))
+    }
+
+    @Test fun refusesFilesThatAreNotSafeLessons() {
+        assertNull(Shared.read("hello", "x"))
+        assertNull(Shared.read("{}", "x"))
+        assertNull(Shared.read(sent.replace("\"app\":\"com.example.contacts\"", "\"app\":\"com.phonepe.app\""), "x"))
+        assertNull(Shared.read(sent.replace("\"Save\"", "\"Factory reset\""), "x"))
+        assertNull(Shared.read(sent + " ".repeat(Shared.MAX_BYTES), "x"))
+    }
+
+    @Test fun learnsTheButtonsOfThisPhoneOnceAndKeepsThem() {
+        val first = Guide(lesson, "hi"); practise(first)
+        assertEquals(listOf("संपर्क जोड़ें", "नाम", "मोबाइल", "सेव करें"), first.lesson.steps.map { it.actions.single().target.label })
+        assertFalse("fully matched", first.lesson.borrowed)
+        val saved = Lesson.fromJson(first.lesson.toJson()); assertEquals(first.lesson, saved)
+
+        val second = Guide(saved, "hi")
+        assertEquals("AI words 1", (second.at(home()) as Cue.Point).say); second.onTap(t("संपर्क जोड़ें"), now)
+        assertEquals("AI words 2", (second.at(form()) as Cue.Point).say); second.onType(t("नाम", Role.FIELD), now); now += 2000
+        assertEquals("AI words 3", (second.at(form(name = true)) as Cue.Point).say); second.onType(t("मोबाइल", Role.FIELD), now); now += 2000
+        assertEquals("AI words 4", (second.at(form(true, true)) as Cue.Point).say); second.onTap(t("सेव करें"), now)
+        assertEquals("no AI the second time", Cue.Done, second.at(result()))
+    }
+
+    @Test fun oneQuestionMatchesAWholeForm() {
+        val g = Guide(lesson, "hi"); g.ask(home(), 2, 1); g.at(home()); g.onTap(t("संपर्क जोड़ें"), now)
+        val f = form(); g.at(f); assertEquals(Cue.AskAi, g.at(f, 700)); g.request(f)
+        g.onAnswer(JSONObject("""{"what":"on_track","do":"type","control":3,"resume":2,"does_step":2,"say":"name","also":[{"does_step":3,"control":4},{"does_step":4,"control":2}]}"""), f, f)
+        g.at(f); g.onType(t("नाम", Role.FIELD), now); now += 2000
+        assertEquals("'मोबाइल' में लिखिए।", (g.at(form(name = true)) as Cue.Point).say); g.onType(t("मोबाइल", Role.FIELD), now); now += 2000
+        assertEquals("'सेव करें' दबाइए।", (g.at(form(true, true)) as Cue.Point).say)
+    }
+
+    @Test fun movesOnWhenAPressIsNotReportedOnThisPhoneEither() {
+        fun hours(on: String) = Screen("k", "", (1..12).map { b("$it बजे", on = "$it" == on) } + listOf(b("पूर्वाह्न"), b("ठीक है")))
+        val mins = Screen("k", "", listOf(b("5 बजे")) + (0..11).map { b("${it * 5} मिनट") } + listOf(b("पूर्वाह्न"), b("ठीक है")))
+        val taught = contact.copy(borrowed = true, steps = listOf(
+            Step(say("five"), say(""), listOf(Action(false, t("5 बजे")))), Step(say("am"), say(""), listOf(Action(false, t("पूर्वाह्न")))), Step(say("ok"), say(""), listOf(Action(false, t("ठीक है"))))))
+        val g = Guide(taught, "hi")
+        g.at(hours("2")); assertEquals("five", (g.at(hours("2")) as Cue.Point).say)
+        g.at(mins); assertEquals("am", (g.at(mins) as Cue.Point).say)
+    }
+
+    @Test fun finishesWhenOnlyTheLastPressWasNotReported() {
+        val g = Guide(lesson, "hi"); g.ask(home(), 2, 1); g.at(home()); g.onTap(t("संपर्क जोड़ें"), now)
+        g.ask(form(), 3, 2); g.at(form()); g.onType(t("नाम", Role.FIELD), now); now += 2000
+        g.ask(form(name = true), 4, 3); g.at(form(name = true))
+        val early = form(name = true); g.request(early); g.onAnswer(answerFinished(), early, early)
+        assertFalse("the AI alone is not enough", g.finished)
+        g.onType(t("मोबाइल", Role.FIELD), now); now += 2000
+        g.ask(form(true, true), 2, 4); g.at(form(true, true))
+        g.ask(result(), 0, 0, "finished"); assertTrue(g.finished)
+    }
+    private fun answerFinished() = JSONObject(mapOf("what" to "finished", "do" to "nothing", "control" to 0, "resume" to 1, "does_step" to 0, "say" to "x"))
+
+    @Test fun bringsAHalfHiddenBoxIntoViewFirst() {
+        val k = Guide(contact, "hi"); k.at(people()); k.onTap(t("Create contact"), now)
+        fun box(name: String, tall: Int) = Control(name, role = Role.FIELD, bottom = tall)
+        assertEquals(Cue.Scroll, k.at(Screen("c", "", listOf(box("Last name", 150), box("First name", 30), b("Save")), canScroll = true)))
+        assertTrue(k.at(Screen("c", "", listOf(box("Last name", 150), box("First name", 150), b("Save")), canScroll = true)) is Cue.Point)
+    }
+
+    @Test fun usesTheSameButtonsWhenThePhonesAgree() =
+        assertEquals("create", (Guide(lesson, "hi").at(people()) as Cue.Point).say)
+
+    @Test fun saysItNeedsTheInternetInsteadOfSendingHerBack() {
+        val g = Guide(lesson, "hi"); val s = home()
+        g.at(s); g.at(s, 700); g.request(s); g.onAnswer(null, s, s)
+        val cue = g.at(s) as Cue.Say
+        assertFalse(cue.goBack); assertTrue("इंटरनेट" in cue.say)
+        g.at(s, 7000); assertEquals("tries again by itself", Cue.AskAi, g.at(s, 700))
+    }
+
+    @Test fun aStepShePressedHerselfIsAskedAboutAgainNextTime() {
+        val g = Guide(lesson, "hi"); g.at(home()); g.onTap(t("संपर्क जोड़ें"), now)
+        g.ask(form(), 3, 2); g.at(form()); g.onType(t("नाम", Role.FIELD), now); now += 2000
+        g.ask(form(name = true), 4, 3); g.at(form(name = true)); g.onType(t("मोबाइल", Role.FIELD), now); now += 2000
+        g.ask(form(true, true), 2, 4); g.at(form(true, true)); g.onTap(t("सेव करें"), now)
+        g.ask(result(), 0, 0, "finished")
+        assertEquals("nothing is lost", 4, g.lesson.steps.size); assertTrue(g.lesson.borrowed)
     }
 }
 

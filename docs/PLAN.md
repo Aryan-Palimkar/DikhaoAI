@@ -7,7 +7,7 @@
 ## Next
 
 1. Host the AI server in Mumbai (Vercel region `bom1`) to keep it close, and point the app at it.
-2. Try a real phone, and a phone set to Hindi.
+2. Try a real phone, and send a lesson to a different brand.
 3. Run "try alone" to the end, and try English.
 4. A demo that people can open from a link.
 5. Harder tasks: bigger text in Settings, a weekday alarm.
@@ -16,6 +16,7 @@
 ## How the code is split
 
 - `app/.../core`: recorder, lesson and guide. No Android code, so it is all unit tested.
+- `app/.../core/Shared.kt`: sending a lesson, and opening one safely.
 - `app/.../phone`: reads the screen, draws the circle, speaks, calls the server.
 - `app/.../ui`: Dikhao's own screens.
 - `web/lib/contract.js`: what may be sent, and the checks on every AI answer.

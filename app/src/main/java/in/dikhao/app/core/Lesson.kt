@@ -24,6 +24,8 @@ data class Lesson(
     /** What the last screen looked like, used to check that the task is really finished. */
     val finish: Set<String>,
     val timesAlone: Int = 0,
+    /** Taught on another phone, and not yet fully matched to the buttons of this one. */
+    val borrowed: Boolean = false,
 ) {
     fun toJson(): String = JSONObject()
         .put("v", 1).put("id", id).put("app", app).put("appName", appName)
@@ -34,7 +36,7 @@ data class Lesson(
             }))
         }))
         .put("leftOut", JSONArray(leftOut.map { JSONObject(it) }))
-        .put("finish", JSONArray(finish.toList())).put("timesAlone", timesAlone).toString()
+        .put("finish", JSONArray(finish.toList())).put("timesAlone", timesAlone).put("borrowed", borrowed).toString()
 
     companion object {
         fun fromJson(text: String): Lesson {
@@ -46,7 +48,7 @@ data class Lesson(
                         Action(a.getBoolean("types"), target(a), a.optJSONArray("after")?.strings().orEmpty().toSet(), a.optBoolean("below"), a.optJSONObject("tab")?.let(::target))
                     })
                 },
-                o.getJSONArray("leftOut").objects().map(::words), o.getJSONArray("finish").strings().toSet(), o.optInt("timesAlone"),
+                o.getJSONArray("leftOut").objects().map(::words), o.getJSONArray("finish").strings().toSet(), o.optInt("timesAlone"), o.optBoolean("borrowed"),
             )
         }
     }

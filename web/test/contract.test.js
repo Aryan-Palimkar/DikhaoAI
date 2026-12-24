@@ -94,3 +94,25 @@ test('a missed press must be a button that was there', () => {
   assert.deepEqual(lessonProblems(draft('OK'), seen, ['hi', 'en']), [])
   assert.match(lessonProblems(draft('Save'), seen, ['hi', 'en']).join(), /must be one of the buttons/)
 })
+
+const across = (name, a) => rescueProblems({ what: 'on_track', do: 'tap', resume: 1, say: 'x', ...a }, request(at(name))).join('\n')
+test('a button on another phone can stand for a taught step', () => assert.equal(across('OTHER PHONE Samsung-style Contacts, first step', { control: 3, does_step: 1 }), ''))
+test('a different value can never stand for a taught one', () => assert.match(across('OTHER PHONE has no such number button', { control: 2, does_step: 2 }), /another value/))
+test('typing needs a field on the other phone too', () => assert.match(across('OTHER PHONE the name field has another name', { control: 2, does_step: 2 }), /needs a field/))
+test('says it cannot find the button instead of using another value', () => {
+  const r = request(at('OTHER PHONE has no such number button'))
+  const a = tidyRescue({ what: 'on_track', do: 'tap', control: 2, resume: 2, does_step: 2, say: 'x' }, r)
+  assert.deepEqual([a.what, a.do, a.does_step, rescueProblems(a, r)], ['not_sure', 'nothing', 0, []])
+})
+test('keeps only the sure extra matches', () => {
+  const r = request(at('OTHER PHONE the name field has another name'))
+  const a = tidyRescue({ what: 'on_track', do: 'type', control: 4, resume: 2, does_step: 2, say: 'x', also: [{ does_step: 3, control: 5 }, { does_step: 4, control: 2 }, { does_step: 3, control: 2 }, { does_step: 1, control: 3 }] }, r)
+  assert.deepEqual(a.also, [{ does_step: 3, control: 5 }, { does_step: 4, control: 2 }])
+})
+test('numbers agree in Hindi digits', () => {
+  const r = request(at('OTHER PHONE has no such number button'))
+  r.steps[1].controls = ["6 o'clock"]
+  r.screen.controls[1].label = '०६ बजे'
+  assert.deepEqual(rescueProblems({ what: 'on_track', do: 'tap', control: 2, resume: 2, does_step: 2, say: 'x' }, r), [])
+})
+test('an extra button on this phone completes no step', () => assert.match(across('OTHER PHONE asks where to save, which was not taught', { control: 1, does_step: 0 }), /extra button/))

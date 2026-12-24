@@ -36,6 +36,18 @@ If you cannot tell, what=not_sure, do=nothing. Never guess.
 
 Say one or two short sentences: first, kindly, where they are, then the one thing to do now. Use respectful आप (Hindi) or तुम्ही (Marathi). Name the button exactly as shown, in single quotes. If it has "symbol", it shows only a picture and they cannot see its name: do not quote it, say what it does, such as "इस संदेश को बंद करने वाला निशान दबाइए". Name the page they are on, such as "यह स्टॉपवॉच है।". Never say they are in the wrong place, never use words like wrong or mistake, and never mention numbers, steps or controls lists.`
 
+const OTHER_PHONE = `
+
+This lesson was taught on another phone. On this one the same buttons may have other names, another language or another place. "current" is the next step to do. "types" marks a step where they type.
+Work by meaning, not by name:
+- If a control here does the same job as step "current", that is what they need: what=on_track, choose it, and set "does_step" to that step. For example 'Create contact' may be 'Add contact' or 'संपर्क जोड़ें', and 'Save' may be 'Done' or 'सेव करें'.
+- If the result of that step is already there, do the same for the next step that is still needed.
+- If later taught steps also have their button or field on this same screen, such as the other boxes and the save button of a form, list them in "also". Leave out any you are not sure of.
+- If this phone needs an extra button first, such as a choice of where to save, choose it with what=wrong_place or popup, and set "does_step" to 0.
+- A number or time must be exactly the same. Never let a different value or a merely similar button stand for a step.
+- If nothing here does that job, what=not_sure. It is much better to say so than to point at the wrong button.
+Do not mention the other phone.`
+
 const API = 'https://generativelanguage.googleapis.com/v1beta/interactions'
 export class AiUnavailable extends Error {}
 
@@ -117,5 +129,5 @@ export function rescue(body, options = {}) {
   const { practised, ...seen } = data
   // The AI cannot choose what it cannot see. The numbers stay the same, so the phone finds the right button.
   seen.screen = { ...data.screen, controls: data.screen.controls.filter((c) => !c.avoid) }
-  return checked({ data: seen, tidy: (a) => tidyRescue(a, data), system: RESCUE, schema: rescueSchema(data.locale), check: (a) => rescueProblems(a, data), thinking: 'low', models: MODELS.slice(0, 3), patienceMs: 1200, timeoutMs: 10000, ...options })
+  return checked({ data: seen, tidy: (a) => tidyRescue(a, data), system: RESCUE + (data.other_phone ? OTHER_PHONE : ''), schema: rescueSchema(data.locale, data.other_phone), check: (a) => rescueProblems(a, data), thinking: 'low', models: MODELS.slice(0, 3), patienceMs: 1200, timeoutMs: 10000, ...options })
 }

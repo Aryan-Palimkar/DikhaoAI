@@ -24,8 +24,10 @@ async function save(c) {
   const bad = []
   if (!want.what.includes(r.what)) bad.push(`what ${r.what}`)
   if (want.tap.length ? !want.tap.includes(target) : target !== 'NOTHING') bad.push(`pointed at ${target}`)
+  if (want.does && !want.does.includes(r.does_step)) bad.push(`does_step ${r.does_step}`)
+  if (want.also && JSON.stringify(r.also.map((a) => a.does_step + ' ' + c.screen.controls[a.control - 1].label)) !== JSON.stringify(want.also)) bad.push(`also ${JSON.stringify(r.also)}`)
   if (want.resume && !want.resume.includes(r.resume)) bad.push(`resume ${r.resume}`)
-  return { r, bad, notes: [`${r.what} -> ${target}, then step ${r.resume}: ${r.say}`] }
+  return { r, bad, notes: [`${r.what} -> ${target}${want.does ? ` (step ${r.does_step})` : ''}, then step ${r.resume}: ${r.say}`] }
 }
 
 const pick = process.argv[2]

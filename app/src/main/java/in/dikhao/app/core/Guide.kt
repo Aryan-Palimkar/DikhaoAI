@@ -21,7 +21,7 @@ sealed interface Cue {
  * Anything unexpected is handed to the AI. No Android code, so all of it can be tested.
  */
 class Guide(
-    val lesson: Lesson,
+    taught: Lesson,
     private val language: String,
     /** Ways back that worked before, so the same wrong turn needs no waiting and no internet. */
     private val remembered: MutableMap<String, String> = mutableMapOf(),
@@ -29,7 +29,15 @@ class Guide(
     private class Place(val step: Int, val action: Action)
     private class WayBack(val target: Target?, val say: String, val goBack: Boolean, val resume: Int?, val from: String, val scroll: Boolean = false, val learnt: Pair<String, String>? = null) { var since = 0L }
 
-    private val path = lesson.steps.flatMapIndexed { i, s -> s.actions.map { Place(i, it) } }
+    /** Changes as a lesson from another phone is matched to this one. */
+    var lesson = taught; private set
+    private var path = placesIn(taught)
+    private fun placesIn(l: Lesson) = l.steps.flatMapIndexed { i, s -> s.actions.map { Place(i, it) } }
+    private val fromElsewhere = taught.borrowed
+    /** Steps whose button was seen on this phone, and steps this phone does not have. */
+    private val matched = mutableSetOf<Int>()
+    private val unneeded = mutableSetOf<Int>()
+    private var tapsSince = 0
     private var at = 0
     private var astray = false
     private var asking: Screen? = null
@@ -56,6 +64,9 @@ class Guide(
     /** True while the phone's own quick answer is showing and the AI is still checking. */
     val isGuessing get() = asking != null && wayBack != null
 
+    /** She has done nothing odd. The AI is only looking for this phone's version of the next button. */
+    val isMatching get() = lesson.borrowed && tapsSince == 0
+
     fun isWaiting(asked: Screen) = asking === asked
 
     fun onTap(target: Target, now: Long) {
@@ -63,6 +74,7 @@ class Guide(
         movedAt = now
         missingSince = null
         lastRole = target.role
+        tapsSince++
         if (path.getOrNull(at)?.action?.target?.sameAs(target) == true) done += at
         val way = wayBack
         if (way != null) {
@@ -96,7 +108,7 @@ class Guide(
     fun look(screen: Screen, now: Long): Cue {
         if (finished) return Cue.Done
         // Checked before anything else, because a tip or a list can cover the result a moment later.
-        if (at >= path.size && didMost && looksFinished(screen)) { finished = true; return Cue.Done }
+        if (at >= path.size && didMost && looksFinished(screen)) { finish(screen); return Cue.Done }
         lookedAt = now
         if (screen.shape != steadyShape) { steadyShape = screen.shape; steadySince = now }
         if (astray || asking != null || wayBack != null) {
@@ -109,7 +121,7 @@ class Guide(
             if (astray && lastRole != Role.KEY && now - movedAt >= SETTLE && steadyShape != home?.shape && path.getOrNull(at)?.action?.target?.find(screen) != null) resume(null, null)
         }
         // The AI is slow today. Show the best way back known here, and let its answer replace this if it comes.
-        if (asking != null && wayBack == null && lastRole != Role.KEY && now - askedAt >= SLOW) knownWay(screen)
+        if (asking != null && wayBack == null && lastRole != Role.KEY && !lesson.borrowed && now - askedAt >= SLOW) knownWay(screen)
         wayBack?.let { way ->
             if (way.since == 0L) way.since = now
             if (way.scroll) {
@@ -117,7 +129,7 @@ class Guide(
                 if (!there && now - way.since < SCROLLING) return Cue.Say(way.say, scroll = true)
                 resume(way.resume, null)
             } else if (way.target == null) {
-                if (screen.shape == way.from) return Cue.Say(way.say, way.goBack)
+                if (screen.shape == way.from && (way.goBack || now - way.since < RETRY)) return Cue.Say(way.say, way.goBack)
                 resume(way.resume, null)
             } else {
                 way.target.find(screen)?.let { return Cue.Point(it, way.say, null) }
@@ -150,17 +162,25 @@ class Guide(
             missingSince = null
             rescuesInARow = 0
             // A new screen can be drawn just before Android reports the tap that opened it, so wait for one that stays.
-            if (home == null || now - steadySince >= SETTLE) { home = screen; homeStep = at }
+            if (home == null || now - steadySince >= SETTLE) {
+                if (homeStep == at - 1) noteResult(at - 1, screen)
+                home = screen; homeStep = at
+            }
+            matched += at
+            tapsSince = 0
             leftHome = false
+            // Only its edge is showing, usually above the keyboard. Too small to press, so bring it into view first.
+            val usual = screen.controls.filter { it.role == Role.FIELD }.maxOfOrNull { it.bottom - it.top } ?: 0
+            if (control.role == Role.FIELD && screen.canScroll && (control.bottom - control.top) * 2 < usual) return Cue.Scroll
             return Cue.Point(control, lesson.steps[place.step].say.inLanguage(language), place.step)
         }
         // A welcome screen that the teacher saw may never come again. Before anything is done, start from the first taught button in view.
-        if (done.isEmpty() && place.step == 0 && missingFor(now) >= STEADY) {
+        if (!lesson.borrowed && done.isEmpty() && place.step == 0 && missingFor(now) >= STEADY) {
             val later = (at + 1..path.lastIndex).firstOrNull { path[it].action.target.role != Role.TAB && path[it].action.target.find(screen) != null }
             if (later != null) { at = later; missingSince = null; return look(screen, now) }
         }
         // Another taught button is here, so this is the right screen and the one she needs is further down.
-        val rightScreen = path.any { it !== place && it.action.target.role != Role.TAB && it.action.target.find(screen) != null }
+        val rightScreen = !lesson.borrowed && path.any { it !== place && it.action.target.role != Role.TAB && it.action.target.find(screen) != null }
         val missing = now - (missingSince ?: now)
         if (screen.canScroll && place.action.below && now - steadySince < SCROLLING && missingFor(now) >= SETTLE) return Cue.Scroll
         if (screen.canScroll && rightScreen && missing >= PATIENCE && missing < SCROLLING) return Cue.Scroll
@@ -175,7 +195,10 @@ class Guide(
      */
     private fun pressedUnseen(action: Action, screen: Screen): Boolean {
         val before = home?.takeIf { homeStep == at }?.labels ?: return false
-        if (action.types || action.after.isEmpty() || screen.controls.size < 3) return false
+        if (action.types || screen.controls.size < 3) return false
+        // On a phone the lesson was not taught on, there is no such screen to compare with yet. If everything around the button
+        // changed and it was not scrolling, she pressed it: choosing "5" on a clock face brings up the minutes.
+        if (action.after.isEmpty()) return fromElsewhere && at in matched && !screen.canScroll && home?.canScroll == false && alike(before, screen.labels) < 0.6 && action.target.find(screen) != null
         val kept = action.target.forAi in action.after
         return alike(screen.labels, action.after) >= 0.6 && alike(screen.labels, action.after) > alike(screen.labels, before) + 0.2 && (!kept || action.target.forAi in screen.labels)
     }
@@ -186,13 +209,14 @@ class Guide(
         askedAt = lookedAt
         // Usually right after opening the wrong tab: go back to the one she came from. Shown at once, then checked by the AI.
         val tab = home?.controls?.firstOrNull { it.role == Role.TAB && it.on }?.let { Target.of(it, home!!) }
-        if (tab != null && tab.find(screen)?.on == false) wayBack = WayBack(tab, quickly(tab.label), false, null, screen.shape)
+        if (tab != null && homeStep == at && tab.find(screen)?.on == false) wayBack = WayBack(tab, quickly(tab.label), false, null, screen.shape)
         // Or a wrong number, which has to be erased first.
         val erase = screen.controls.singleOrNull { it.role == Role.KEY && ERASE.containsMatchIn(it.id + " " + it.label) }
         if (lastRole == Role.KEY && erase != null && homeStep == at) wayBack = WayBack(Target.of(erase, screen), if (language == "hi") "कोई बात नहीं। इसे मिटाने वाला बटन दबाइए।" else "That's okay. Press this button to erase it.", false, null, screen.shape)
         return JSONObject()
             .put("v", 1).put("app", lesson.appName).put("locale", language).put("goal", lesson.goal.inLanguage(language))
-            .put("steps", JSONArray(lesson.steps.map { s -> JSONObject().put("say", s.say.inLanguage(language)).put("controls", JSONArray(s.actions.map { it.target.forAi })) }))
+            .put("steps", JSONArray(lesson.steps.map { s -> JSONObject().put("say", s.say.inLanguage(language)).put("controls", JSONArray(s.actions.map { it.target.forAi })).put("types", s.actions.any { it.types }) }))
+            .put("otherPhone", lesson.borrowed)
             .put("current", (path.getOrNull(at)?.step ?: lesson.steps.lastIndex) + 1)
             .put("practised", didMost).put("oldResult", !didMost && looksFinished(screen)).put("recent", JSONArray(recent.toList()))
             .put("screen", JSONObject().put("title", screen.titleForAi).put("canScroll", screen.canScroll).put("texts", JSONArray(screen.textsForAi.take(15))).put("controls", JSONArray(screen.controls.take(60).map {
@@ -209,10 +233,63 @@ class Guide(
         val pointsAt = asked.controls.getOrNull(answer.getInt("control") - 1)?.let { Target.of(it, asked) }
         if (asked.shape != now.shape && pointsAt?.find(now) == null) { astray = false; missingSince = null; wayBack = null; return }
         wayBack = null
+        val does = answer.optInt("does_step")
+        if (lesson.borrowed && does in 1..path.size && pointsAt != null && Vocabulary.HIDDEN !in pointsAt.forAi) { match(does - 1, pointsAt, answer, asked); return }
         // Do not change the words she is already listening to when the AI agrees.
         if (guess?.target != null && guess.target == pointsAt) { use(answer, pointsAt, asked, now, guess.say); return }
         use(answer, pointsAt, asked, now, answer.getString("say"))
     }
+
+    /** From now on, step [i] of the lesson means this button of this phone. */
+    private fun match(i: Int, button: Target, answer: JSONObject, screen: Screen) {
+        val say = answer.getString("say")
+        // Steps passed over without a press do not exist here. After a press nobody can be sure, so those are asked about again next time.
+        if (tapsSince == 0) unneeded += (at until i)
+        become(i, button, screen) { if (button.symbol) mapOf(language to say) else it + (language to say) }
+        // Later steps that are already in view, such as the other boxes of a form, so she waits only once.
+        answer.optJSONArray("also")?.objects().orEmpty().forEach { o ->
+            val n = o.optInt("does_step") - 1
+            val c = screen.controls.getOrNull(o.optInt("control") - 1) ?: return@forEach
+            if (n in i + 1..path.lastIndex && n !in matched && !c.symbol && Vocabulary.HIDDEN !in c.forAi) become(n, Target.of(c, screen), screen) { it }
+        }
+        at = i
+        astray = false
+        missingSince = null
+    }
+
+    private fun become(i: Int, button: Target, screen: Screen, words: (Words) -> Words) {
+        val types = path[i].action.types
+        val name = button.forAi
+        val plain = if (types) mapOf("hi" to "'$name' में लिखिए।", "en" to "Type in '$name'.") else mapOf("hi" to "'$name' दबाइए।", "en" to "Press '$name'.")
+        val tab = screen.controls.singleOrNull { it.role == Role.TAB && it.on }?.let { Target.of(it, screen) }?.takeIf { button.role != Role.TAB }
+        change(i) { it.copy(say = words(plain), actions = listOf(Action(types, button, tab = tab))) }
+    }
+
+    private fun change(i: Int, how: (Step) -> Step) {
+        lesson = lesson.copy(steps = lesson.steps.mapIndexed { n, s -> if (n == i) how(s) else s })
+        path = placesIn(lesson)
+    }
+
+    /** Remembers what this phone showed after a step, as the recorder does on the teacher's phone. */
+    private fun noteResult(i: Int, screen: Screen) {
+        val before = home?.labels ?: return
+        if (!fromElsewhere || i !in matched || screen.controls.size < 3 || alike(before, screen.labels) >= 0.8) return
+        change(i) { s -> s.copy(actions = s.actions.map { it.copy(after = screen.labels) }) }
+    }
+
+    private fun finish(screen: Screen) {
+        finished = true
+        if (!lesson.borrowed) return
+        if (homeStep == path.lastIndex) noteResult(path.lastIndex, screen)
+        lesson = lesson.copy(
+            finish = if (screen.controls.size >= 3) screen.labels else emptySet(),
+            borrowed = lesson.steps.indices.any { it !in matched && it !in unneeded },
+            steps = lesson.steps.filterIndexed { i, _ -> i !in unneeded },
+        )
+    }
+
+    /** The last button was in view and is gone now, on a phone that has not shown this result before. Counts only if the AI agrees. */
+    private fun lastPressUnseen(screen: Screen) = lesson.borrowed && at == path.lastIndex && homeStep == at && path[at].action.target.find(screen) == null
 
     private fun quickly(name: String) = if (language == "hi") "कोई बात नहीं। '$name' दबाइए।" else "That's okay. Press '$name'."
 
@@ -222,19 +299,26 @@ class Guide(
         val resume = if (answer.getString("what") == "popup") null else answer.getInt("resume") - 1
         when {
             // The AI alone may not declare success. Every step must be done, or the screen must look like the end of the demonstration.
-            answer.getString("what") == "finished" && didMost && (at >= path.size || looksFinished(now)) -> finished = true
+            answer.getString("what") == "finished" && didMost && (at >= path.size || looksFinished(now) || lastPressUnseen(now)) -> finish(now)
             answer.getString("do") in listOf("tap", "type") && target != null -> wayBack = WayBack(target, say, false, resume, now.shape, learnt = learnt)
             answer.getString("do") == "go_back" -> wayBack = WayBack(null, say, true, resume, now.shape, learnt = learnt)
             answer.getString("do") == "scroll" && now.canScroll -> wayBack = WayBack(null, say, false, resume, now.shape, scroll = true)
-            else -> offline(now)
+            else -> offline(now, answered = true)
         }
         astray = false
     }
 
     /** Without the AI, return to the latest taught button that can be seen. */
-    private fun offline(screen: Screen) {
+    private fun offline(screen: Screen, answered: Boolean = false) {
         astray = false
         if (path.getOrNull(at)?.action?.target?.find(screen) != null) { missingSince = null; return }
+        if (lesson.borrowed && recall(screen, loose = true) == null) {
+            val text = if (answered) {
+                if (language == "hi") "यह बटन मुझे इस फ़ोन पर नहीं मिल रहा। घर में किसी से पूछ लीजिए।" else "I cannot find this button on this phone. Please ask someone at home."
+            } else if (language == "hi") "इस फ़ोन के बटन अलग हैं। इन्हें पहचानने में मदद नहीं मिल पाई। इंटरनेट देख लीजिए, मैं फिर कोशिश करती हूँ।" else "This phone's buttons are different, and I could not get help to recognise them. Please check the internet. I will try again."
+            wayBack = WayBack(null, text, false, null, screen.shape)
+            return
+        }
         if (!knownWay(screen)) wayBack = WayBack(null, "", true, path[minOf(at, path.lastIndex)].step, screen.shape)
     }
 
@@ -268,7 +352,7 @@ class Guide(
     /** Asks as soon as the screen has stopped changing. A slow phone gets longer to load. */
     private fun waitThenAsk(screen: Screen, now: Long): Cue {
         val since = missingSince ?: now.also { missingSince = it }
-        val loaded = screen.controls.isNotEmpty() && now - maxOf(since, steadySince) >= STEADY
+        val loaded = screen.controls.isNotEmpty() && now - maxOf(since, steadySince) >= if (at >= path.size) RESULT else STEADY
         return if (loaded || now - since >= LOADING) askAi(screen, now) else Cue.Wait
     }
 
@@ -329,9 +413,12 @@ class Guide(
         const val SLOW = 4000L
         val ERASE = Regex("back ?space|delete|erase|clear|⌫", RegexOption.IGNORE_CASE)
         const val STEADY = 600L
+        /** After the last step the result may still be loading, so do not rush to ask. */
+        const val RESULT = 1500L
         const val LOADING = 2500L
         const val PATIENCE = 1200L
         const val TYPING_PAUSE = 1800L
+        const val RETRY = 6000L
         const val SCROLLING = 10_000L
     }
 }
