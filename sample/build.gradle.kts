@@ -13,3 +13,7 @@ android {
         versionName = "1"
     }
 }
+
+dependencies {
+    implementation("androidx.activity:activity-ktx:1.12.4")
+}

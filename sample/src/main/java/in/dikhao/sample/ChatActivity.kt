@@ -1,6 +1,7 @@
 package `in`.dikhao.sample
 
-import android.app.Activity
+import androidx.activity.ComponentActivity
+import androidx.activity.addCallback
 import android.graphics.Color
 import android.graphics.drawable.ColorDrawable
 import android.graphics.drawable.GradientDrawable
@@ -19,7 +20,7 @@ import android.widget.PopupWindow
 import android.widget.TextView
 
 /** One screen that behaves like an ordinary chat app. Everybody in it is made up, and nothing leaves the phone. */
-class ChatActivity : Activity() {
+class ChatActivity : ComponentActivity() {
     private val people = listOf("Meena", "Asha", "Ramesh", "Sunita", "Farida", "Joseph", "Kavita", "Lata", "Imran", "Nisha", "Omar", "Sunita Rao", "Deepa", "Gopal", "Harish", "Pooja")
     private val photos = listOf("1 May" to "#00665D", "2 May" to "#FFA000", "3 May" to "#7A4E00", "4 May" to "#3F51B5", "5 May" to "#AD1457", "6 May" to "#558B2F")
     private val messages = people.associateWith { mutableListOf("Hello") }.toMutableMap()
@@ -27,9 +28,11 @@ class ChatActivity : Activity() {
     private val dp get() = resources.displayMetrics.density
     private fun px(n: Int) = (n * dp).toInt()
 
-    override fun onCreate(state: Bundle?) { super.onCreate(state); chats() }
-
-    @Deprecated("Fine for a test app") override fun onBackPressed() = goBack()
+    override fun onCreate(state: Bundle?) {
+        super.onCreate(state)
+        onBackPressedDispatcher.addCallback(this) { goBack() }
+        chats()
+    }
 
     private fun page(back: () -> Unit, build: LinearLayout.() -> Unit) {
         goBack = back
