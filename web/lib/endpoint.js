@@ -13,6 +13,7 @@ function tooMany(who, limit, now = Date.now()) {
 
 /** Wraps one AI job as a web endpoint. Logs outcomes only, never what was on anyone's screen. */
 export const endpoint = (name, job, perMinute) => async (req, res) => {
+  res.setHeader('Cache-Control', 'no-store')
   const id = randomUUID().slice(0, 8)
   const send = (code, body) => res.status(code).json({ id, ...body })
   if (req.method !== 'POST') return send(405, { error: 'use_post' })
@@ -25,7 +26,7 @@ export const endpoint = (name, job, perMinute) => async (req, res) => {
     return send(200, answer)
   } catch (e) {
     if (e instanceof BadRequest) return send(400, { error: 'bad_request', detail: e.message })
-    console.error(JSON.stringify({ id, name, error: e instanceof AiUnavailable ? e.message : e.stack }))
+    console.error(JSON.stringify({ id, name, error: e instanceof AiUnavailable ? 'provider_or_validation' : 'internal' }))
     return send(503, { error: 'ai_unavailable' })
   }
 }

@@ -1,0 +1,46 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#faf8f3">
+  <title>Dikhao • दिखाओ — Learn by doing</title>
+  <meta name="description" content="Show a task once. Practise it with live guidance, then try on your own. A browser exercise for Dikhao, the Android learning assistant.">
+  <link rel="stylesheet" href="/style.css">
+  <script type="module" src="/app.js"></script>
+</head>
+<body>
+  <header>
+    <a class="brand" href="/" aria-label="Dikhao"><i class="mark"></i>Dikhao <span lang="hi">दिखाओ</span></a>
+    <nav aria-label="Language">
+      <button lang="en" data-lang="en">English</button>
+      <button lang="hi" data-lang="hi">हिन्दी</button>
+      <button lang="mr" data-lang="mr">मराठी</button>
+    </nav>
+  </header>
+  <main>
+    <section id="story" aria-labelledby="title">
+      <div class="kicker" id="phase"></div>
+      <h1 id="title" tabindex="-1"></h1>
+      <p id="intro"></p>
+      <div id="details"></div>
+      <div id="actions"></div>
+      <p id="note" class="small" role="status"></p>
+    </section>
+    <section id="playground" aria-label="Practice Clock">
+      <div class="guide" role="status" aria-live="polite" aria-atomic="true">
+        <i class="mark"></i><div><strong id="guide-label"></strong><div id="cue"></div></div>
+      </div>
+      <div class="clock">
+        <div id="tabs"></div>
+        <div id="face"></div>
+      </div>
+      <button class="link" id="reset"></button>
+    </section>
+  </main>
+  <footer>
+    <p id="scope"></p>
+    <a href="https://github.com/Aryan-Palimkar/DikhaoAI">GitHub ↗</a>
+  </footer>
+</body>
+</html>
